@@ -242,7 +242,7 @@ not run the exe.
 | Section | Key | Default | Meaning |
 |---|---|---|---|
 | `[Video]` | `Width` / `Height` / `ColorBits` | 640 / 480 / 32 | Present backbuffer size |
-| `[Video]` | `Fullscreen` | 0 | 1 = fullscreen |
+| `[Video]` | `Fullscreen` | 0 | 1 = fullscreen. On Windows only a picture with the desktop size fills the screen, in a window with no frame. A smaller picture opens in a window with a title bar in the centre of the work area, which can be moved |
 | `[Video]` | `MovieScaling` | `fit` | Bink frame scaler: `fit` (aspect-locked, pillars where needed), `fill`, `stretch` |
 | `[Video]` | `FrameRateCap` | 60 | Highest frame rate while the game does not hold its own rate. `0` = no limit. The game logic was tuned for 60 fps. `tools/check_macos.sh slide` measures how Glitch moves with the cap and without it |
 | `[Video]` | `MSAA` | 0 | Multisample anti-aliasing: `0` off, or `2`/`4`/`8`/`16` samples; uses the highest level the driver reports at or below the request (also in the launcher) |

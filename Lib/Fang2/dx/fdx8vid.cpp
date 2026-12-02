@@ -187,6 +187,7 @@ static BOOL _bMouseLastPosValid;
 static POINT _oMouseLastPos;
 static HWND _hWnd;
 static BOOL _bWeCreatedTheWindow;
+static BOOL _bBorderlessWindow;
 static DWORD _nWindowStyle;
 static RECT _WindowRect;
 static RECT _ClientRect;
@@ -2659,6 +2660,17 @@ static BOOL _CreateWindow( void )
 	DWORD nWindowStyle;
 	RECT Rect;
 
+	// On Windows a picture with the desktop size fills the screen in a window with no frame. A smaller picture
+	// gets a window with a title bar in the centre of the work area, so that the user can move it. The port
+	// never changes the display mode. On macOS the SDL3 window has no frame, so the mode flag decides as before.
+	// _WndProc reads the same value, so that only a window with no frame refuses to be moved.
+	_bBorderlessWindow = !( FVid_Mode.nFlags & FVID_MODEFLAG_WINDOWED );
+#if !defined(__APPLE__)
+	_bBorderlessWindow = ( FVid_Mode.nPixelsAcross >= GetSystemMetrics( SM_CXSCREEN ) &&
+						   FVid_Mode.nPixelsDown >= GetSystemMetrics( SM_CYSCREEN ) );
+#endif
+	const BOOL bBorderless = _bBorderlessWindow;
+
 	_hWnd = FVid_Win.hWnd;
 
 	if( _hWnd == NULL ) 
@@ -2669,7 +2681,7 @@ static BOOL _CreateWindow( void )
 
 		_RegisterWindowsClass();
 
-		if( FVid_Mode.nFlags & FVID_MODEFLAG_WINDOWED ) 
+		if( !bBorderless ) 
 		{
 			nWindowStyle = WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_MINIMIZEBOX | WS_SYSMENU;
 		} 
@@ -2681,13 +2693,28 @@ static BOOL _CreateWindow( void )
 		SetRect( &Rect, 0, 0, FVid_Mode.nPixelsAcross, FVid_Mode.nPixelsDown );
 		AdjustWindowRect( &Rect, nWindowStyle, FALSE );
 
+		int nWindowX = CW_USEDEFAULT;
+		int nWindowY = CW_USEDEFAULT;
+#if !defined(__APPLE__)
+		RECT WorkArea;
+		if( !bBorderless && SystemParametersInfo( SPI_GETWORKAREA, 0, &WorkArea, 0 ) )
+		{
+			nWindowX = WorkArea.left + FMATH_MAX( 0, ( ( WorkArea.right - WorkArea.left ) - ( Rect.right - Rect.left ) ) / 2 );
+			nWindowY = WorkArea.top + FMATH_MAX( 0, ( ( WorkArea.bottom - WorkArea.top ) - ( Rect.bottom - Rect.top ) ) / 2 );
+			DEVPRINTF( "fvid: window with a title bar at %d,%d sized %dx%d (picture %ux%u, work area %dx%d).\n",
+				nWindowX, nWindowY, (int)( Rect.right - Rect.left ), (int)( Rect.bottom - Rect.top ),
+				(unsigned)FVid_Mode.nPixelsAcross, (unsigned)FVid_Mode.nPixelsDown,
+				(int)( WorkArea.right - WorkArea.left ), (int)( WorkArea.bottom - WorkArea.top ) );
+		}
+#endif
+
 #ifdef _UNICODE
 		static TCHAR wszTitle[MAX_PATH];
 		MultiByteToWideChar( CP_THREAD_ACP, MB_PRECOMPOSED, FVid_Win.szWindowTitle, strlen( FVid_Win.szWindowTitle ), wszTitle, sizeof( wszTitle ) );
-		_hWnd = CreateWindow( _WINDOW_CLASS_NAME, wszTitle, nWindowStyle, CW_USEDEFAULT, CW_USEDEFAULT,
+		_hWnd = CreateWindow( _WINDOW_CLASS_NAME, wszTitle, nWindowStyle, nWindowX, nWindowY,
 							  (Rect.right-Rect.left), (Rect.bottom-Rect.top), 0L, NULL, FVid_Win.hInstance, 0L );
 #else
-		_hWnd = CreateWindow( _WINDOW_CLASS_NAME, FVid_Win.szWindowTitle, nWindowStyle, CW_USEDEFAULT, CW_USEDEFAULT,
+		_hWnd = CreateWindow( _WINDOW_CLASS_NAME, FVid_Win.szWindowTitle, nWindowStyle, nWindowX, nWindowY,
 							  (Rect.right-Rect.left), (Rect.bottom-Rect.top), 0L, NULL, FVid_Win.hInstance, 0L );
 #endif
 	} 
@@ -2715,19 +2742,14 @@ static BOOL _CreateWindow( void )
 		}
 	}
 
-	// Fullscreen: pin the window to the desktop origin and size it to the
-	// desktop. Nothing in this port ever calls ChangeDisplaySettings (Wine
-	// keeps the host resolution), and CreateWindow's CW_USEDEFAULT let the
-	// window manager park the 800x600 window wherever it liked -- on Wine,
-	// the top-right corner. The device presents windowed (Windowed=TRUE
-	// below), so this window is the screen and the 800x600 backbuffer is
-	// stretched across it.
-	if( !( FVid_Mode.nFlags & FVID_MODEFLAG_WINDOWED ) )
+	// The window with no frame covers the desktop from its origin. The device presents windowed (Windowed=TRUE
+	// below), so this window is the screen.
+	if( bBorderless )
 	{
 		SetWindowPos( _hWnd, HWND_TOP, 0, 0,
 			GetSystemMetrics( SM_CXSCREEN ), GetSystemMetrics( SM_CYSCREEN ),
 			SWP_SHOWWINDOW );
-		DEVPRINTF( "fvid: fullscreen window pinned to 0,0 sized %dx%d (backbuffer %ux%u, windowed present).\n",
+		DEVPRINTF( "fvid: window with no frame pinned to 0,0 sized %dx%d (backbuffer %ux%u, windowed present).\n",
 			GetSystemMetrics( SM_CXSCREEN ), GetSystemMetrics( SM_CYSCREEN ),
 			(unsigned)FVid_Mode.nPixelsAcross, (unsigned)FVid_Mode.nPixelsDown );
 	}
@@ -3526,7 +3548,7 @@ static LRESULT CALLBACK _WndProc( HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM lP
 
 	case WM_NCHITTEST:
 		// Prevent the user from selecting the menu in fullscreen mode...
-		if( !(FVid_Mode.nFlags & FVID_MODEFLAG_WINDOWED) ) 
+		if( _bBorderlessWindow ) 
 		{
 			return HTCLIENT;
 		}
@@ -3583,7 +3605,7 @@ static LRESULT CALLBACK _WndProc( HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM lP
 		case SC_SIZE:
 		case SC_MAXIMIZE:
 		case SC_MONITORPOWER:
-			if( !(FVid_Mode.nFlags & FVID_MODEFLAG_WINDOWED) ) 
+			if( _bBorderlessWindow ) 
 			{
 				return 1;
 			}
