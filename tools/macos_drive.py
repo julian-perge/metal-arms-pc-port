@@ -70,8 +70,10 @@ SLIDE_WALK_SECONDS = 2.0
 SLIDE_STOP_SECONDS = 3.0
 FLAT_MAX_RISE = 0.5  # feet of height change during the walk that still counts as flat ground
 STOPPED_FEET = 0.05  # Glitch has stopped when he stays this close to his last position
-# A grounded bot is moved down by 10 ft/s times the frame time (__GROUND_STICKY_HACKY in App/ma/bot.cpp),
-# and a foot contact leaves it 0.026 ft above the floor. A shorter frame than this does not reach the floor.
+# HandleCollision in App/ma/bot.cpp pulls a bot that was on the ground in the last frame down by 10 ft/s
+# times the frame time (__GROUND_STICKY_HACKY). A swept foot contact leaves the bot 0.026 ft above the
+# floor (0.025 + 0.001). In a frame shorter than this the pull does not reach the floor, the bot is in
+# the air, and the pull stays off until gravity brings him down again.
 PROBE_MIN_SECS = 0.0026
 POS_RE = re.compile(r"^\[ma\] pos frame=(\d+) x=(-?[\d.]+) y=(-?[\d.]+) z=(-?[\d.]+)\s*$", re.M)
 PAD_OPEN_RE = re.compile(r"^\[ma\] input: gamepad opened: (.*)$", re.M)
@@ -493,16 +495,21 @@ def slide(args):
         time.sleep(SLIDE_STOP_SECONDS)
         text = game.text()
         if paused(game):
+            report.append("FAIL: the pause screen opened in the level")
             return 1
         walk = ground_lines(text, walk_start, stop_start)
         stop = ground_lines(text, stop_start, len(text))
         if len(walk) < 10 or len(stop) < 10:
-            tell("FAIL: the game logged too few ground trace lines (is MA_GROUND_TRACE in this build?)")
+            tell("FAIL: the game logged too few ground trace lines (MA_GROUND_TRACE is missing from this build, "
+                 "or the player does not control Glitch)")
             return 1
 
         frames = walk + stop
         secs = sum(f[1] for f in frames)
-        dts = sorted(f[1] for f in frames)
+        dts = sorted(f[1] for f in frames if f[1] > 0)
+        if len(dts) < len(frames) // 2:
+            tell("FAIL: most frames have a game time of 0, so the game was frozen and nothing can be measured")
+            return 1
         median = dts[len(dts) // 2]
         tell(f"  frame rate: {len(frames) / secs:.1f} fps over {secs:.2f} s of game time, "
              f"median frame {median * 1000:.2f} ms ({1 / median:.0f} fps), shortest {dts[0] * 1000:.2f} ms")
@@ -515,7 +522,7 @@ def slide(args):
             return 1
         walk_air = sum(f[2] for f in walk)
         stop_air = sum(f[2] for f in stop)
-        tell(f"  walk: {walked:.2f} feet in {SLIDE_WALK_SECONDS:.0f} s, height change {rise:.2f} feet "
+        tell(f"  walk: {walked:.2f} feet in {sum(f[1] for f in walk):.2f} s of game time, height change {rise:.2f} feet "
              f"({'flat' if flat else 'not flat'}), {walk_air} of {len(walk)} frames in the air")
 
         end = stop[-1]
@@ -535,11 +542,20 @@ def slide(args):
              f"in the air; frames of {PROBE_MIN_SECS * 1000:.1f} ms or more: {len(frames) - len(short)}, of which "
              f"{sum(f[2] for f in frames if f[1] >= PROBE_MIN_SECS)} in the air")
         stand = stop[stopped_at:] if stopped_at is not None and stopped_at < len(stop) - 1 else []
-        stand_rise = (max(f[6] for f in stand) - min(f[6] for f in stand)) if stand else 0.0
-        stand_air = sum(f[2] for f in stand)
         if stand:
-            tell(f"  standing still after the stop: {stand_air} of {len(stand)} frames in the air, "
+            stand_rise = max(f[6] for f in stand) - min(f[6] for f in stand)
+            tell(f"  standing still after the stop: {sum(f[2] for f in stand)} of {len(stand)} frames in the air, "
                  f"height change {stand_rise:.2f} feet")
+        stop_rise = max(f[6] for f in stop) - min(f[6] for f in stop)
+        flat_parts = ([walk] if flat else []) + ([stop] if stop_rise <= FLAT_MAX_RISE else [])
+        runs = short_runs = 0
+        for part in flat_parts:
+            for i, f in enumerate(part):
+                if f[2] and (i == 0 or not part[i - 1][2]):
+                    runs += 1
+                    short_runs += f[1] < PROBE_MIN_SECS
+        tell(f"  flat ground: {runs} times Glitch left the ground, {short_runs} of them in a frame shorter than "
+             f"{PROBE_MIN_SECS * 1000:.1f} ms")
 
         kinds = {}
         for f in frames:
@@ -551,15 +567,17 @@ def slide(args):
              f"traction below 1 on {low_traction} ground frames")
 
         slippery = kinds.get("SLIPPERY", 0)
-        flat_air = (walk_air if flat else 0) + (stand_air if stand and stand_rise <= FLAT_MAX_RISE else 0)
-        if flat_air:
-            tell(f"  result: the numbers support the frame-rate guess: on flat ground Glitch was in the air "
-                 f"on {flat_air} frames")
+        if short_runs:
+            tell(f"  result: the numbers support the frame-rate guess: on flat ground Glitch left the ground "
+                 f"{short_runs} times in a frame that was too short for the ground pull")
+        if runs > short_runs:
+            tell(f"  result: on flat ground Glitch left the ground {runs - short_runs} times in a frame of normal "
+                 f"length, which the frame-rate guess does not explain")
         if slippery:
             tell(f"  result: the numbers support the collision-data guess: the floor reads SLIPPERY on "
                  f"{slippery} frames")
-        if not flat_air and not slippery:
-            tell("  result: the numbers support neither guess: no air frames on flat ground and no SLIPPERY floor")
+        if not runs and not slippery:
+            tell("  result: the numbers support neither guess: Glitch stayed on the ground and the floor is not SLIPPERY")
         tell("PASS: slide measured")
         return 0
     finally:
