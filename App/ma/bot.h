@@ -1442,6 +1442,9 @@ protected:
 	CFVec3A m_LastStickyEntityPos;			// This is the last position of the entity I'm sticking to (meaningless if m_pStickyEntity=NULL)
 	CEntity *m_pStickyEntity;				// This is a thing that I stick to and move with automatically
 	cchar *m_pszStickyEntityBoneName;		// This the name on the thing that I stick to and move with automatically
+	CEntity *m_pRecentStickyEntity;			// The last entity I stood on. It stays set after a jump lets go of it (see IsRidingEntity)
+	u64 m_nRecentStickyLoopTicks;			// FLoop_nTotalLoopTicks when I last stood on m_pRecentStickyEntity
+	f32 m_fRecentStickyHeight;				// My height above the origin of m_pRecentStickyEntity when I last stood on it
 
 
 	// Animation:
@@ -1957,6 +1960,7 @@ public:
 	FINLINE void SetStickModifier_MS( const CFVec3A *pStick_MS ) { FASSERT( IsCreated() ); m_pStickModifier_MS = pStick_MS; }
 
 	FINLINE CEntity *GetStickyEntity( void ) const { FASSERT( IsCreated() ); return m_pStickyEntity; }
+	BOOL IsRidingEntity( const CEntity *pEntity, f32 fGraceSecs ) const;
 
 	BOOL EyesDamaged( void ) const;
 	BOOL EyesDestroyed( void ) const;
