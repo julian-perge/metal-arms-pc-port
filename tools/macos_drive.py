@@ -27,6 +27,10 @@ What the game must do for this driver, in every build configuration:
   "[ma] input: virtual pad seq=<n> ..." when SDL delivered that state to the game.
 - "[ma] input: gamepad opened: <name>" for each gamepad that it opens through SDL.
 - MA_POS_TRACE=1: log "[ma] pos frame=<n> x= y= z=" with the world position of Glitch.
+- MA_GROUND_TRACE=1: log "[ma] ground frame=<n> dt= state= surf= trac= x= y= z=" for the bot of player 0
+  each frame, with the frame time and the result of its ground probe.
+- MA_BOT_TRACE=1: log "[ma] bot frame=<n> t=<game seconds> name= x= y= z=" for each bot in the world,
+  20 times in each second of game time. The bot of a player has the name "player".
 - "[ma] direct level load" when a level is loaded without the menus.
 - "[ma] cutscene: start '<file>'" when a movie of a level starts, and "[ma] cutscene: end" when
   it ends or the player skips it.
@@ -85,7 +89,7 @@ DIRECT_LOAD_RE = re.compile(r"^\[ma\] direct level load", re.M)
 PAUSE_MARK = "[ma] pause screen: open"
 CUTSCENE_RE = re.compile(r"^\[ma\] cutscene: (start|end)", re.M)
 # Switches from the caller's shell that would press buttons or change the route or the data on their own.
-SCRUBBED = ("MA_PAD_SCRIPT", "MA_VIRTUAL_PAD", "MA_LEVEL", "MA_POS_TRACE", "MA_GROUND_TRACE", "MA_CAPTURE_DIR", "MA_CAPTURE_EVERY", "MA_LOG",
+SCRUBBED = ("MA_PAD_SCRIPT", "MA_VIRTUAL_PAD", "MA_LEVEL", "MA_POS_TRACE", "MA_GROUND_TRACE", "MA_BOT_TRACE", "MA_CAPTURE_DIR", "MA_CAPTURE_EVERY", "MA_LOG",
             "MA_PORT_MOD_ROOT")
 ROOT = Path(__file__).resolve().parent.parent
 
