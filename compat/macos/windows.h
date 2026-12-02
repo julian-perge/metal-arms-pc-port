@@ -542,3 +542,5 @@ SHORT GetKeyState(int nVirtualKey);
 #define VK_OEM_5 0xDC
 #define VK_OEM_6 0xDD
 #define VK_OEM_7 0xDE
+
+#include "winuser.h"
