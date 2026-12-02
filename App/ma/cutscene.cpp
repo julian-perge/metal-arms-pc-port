@@ -166,6 +166,9 @@ BOOL cutscene_Start( cutscene_Handle_t hCutscene, f32 fNormalizedVolume ){
 		floop_PauseGame( TRUE );
 
 		_bStarted = TRUE;
+
+		// tools/check_macos.sh skips the movie with START while it plays, as a player can.
+		DEVPRINTF( "[ma] cutscene: start '%s'\n", pCutsceneStruct->szFilename );
 	}
 
 	return TRUE;
@@ -206,6 +209,8 @@ void cutscene_End( void ){
 		
 		_hCurrentCutscene = CUTSCENE_INVALID_HANDLE;
 		_bStarted = FALSE;
+
+		DEVPRINTF( "[ma] cutscene: end\n" );
 	}
 }
 

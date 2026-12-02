@@ -140,7 +140,12 @@ typedef struct {
 
 } _InitData_t;
 
-#define _NUM_CSV_FIELDS		( sizeof( _InitData_t ) / 4 )
+// The csv table has one field for each member of _InitData_t. The structure size gives that
+// number only where a pointer is 4 bytes wide, so the 32-bit build checks it.
+#define _NUM_CSV_FIELDS		104
+#if !defined(__LP64__)
+typedef char _InitDataFieldCountCheck_t[ ( ( sizeof( _InitData_t ) / 4 ) == _NUM_CSV_FIELDS ) ? 1 : -1 ];
+#endif
 
 typedef struct {
 	u32 nNumPaths;

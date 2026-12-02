@@ -728,6 +728,23 @@ BOOL game_Work( void ) {
 		return TRUE;
 	}
 
+#if defined(__APPLE__)
+	// tools/check_macos.sh pad reads the world position of Glitch from these lines. MA_POS_TRACE=1
+	// turns them on.
+	{
+		static s32 _nPosTrace = -1;
+
+		if( _nPosTrace < 0 ) {
+			const char *pszPosTrace = getenv( "MA_POS_TRACE" );
+			_nPosTrace = ( pszPosTrace && pszPosTrace[0] == '1' ) ? 1 : 0;
+		}
+		if( _nPosTrace && Player_aPlayer[0].m_pEntityOrig && ( FVid_nFrameCounter % 6 ) == 0 ) {
+			const CFVec3A *pPos = &Player_aPlayer[0].m_pEntityOrig->MtxToWorld()->m_vPos;
+			DEVPRINTF( "[ma] pos frame=%u x=%.3f y=%.3f z=%.3f\n", FVid_nFrameCounter, pPos->x, pPos->y, pPos->z );
+		}
+	}
+#endif
+
 #if FANG_PLATFORM_WIN
 	CBot::m_bAllowPlayerDeath = gameloop_GetPlayerDeath();
 #endif

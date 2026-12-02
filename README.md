@@ -160,6 +160,58 @@ immediately above it. That line names the game system that failed; the generic
 779 line alone does not identify the cause. A PAL/European disc is not a
 supported source yet (see Known gaps).
 
+## Run it on macOS
+
+The same tree builds a native game for Apple Silicon: `build/macos/metalarms`,
+one arm64 Mach-O program. It uses no Wine, no Rosetta and no 32-bit code.
+Direct3D 8 goes through a native build of DXVK on MoltenVK. The window, the
+gamepad and the sound go through SDL3. The build keeps the 32-bit data layout
+of the disc files: all game memory lies in one 4 GB address range, and loaded
+structures hold 4-byte pointer fields (`FPTR32` in `Lib/Fang2/fang.h`).
+
+Build:
+
+```
+brew install cmake ninja meson glslang sdl3 vulkan-headers vulkan-loader molten-vk
+./build.sh
+```
+
+The first build downloads DXVK (commit `c5a1e63`) and builds it in
+`build/deps`. The game finds DXVK through an absolute path into `build/deps`,
+so keep the build folder.
+
+Run:
+
+1. Extract your own disc so that `mettlearms_xb.mst` is at the top of a folder.
+2. Put `metalarms` in a folder of its own, and name the disc folder `assets`
+   beside it (a symbolic link works).
+3. Start it from that folder with the `play` launch mode: `./metalarms play`.
+
+`tools/check_macos.sh` proves what works. It starts the game on `assets/` in
+the repo root, sends pad input through the game's own script hook and through an
+SDL virtual gamepad, and reads the frames and the log that the game writes.
+
+| Mode | What it proved on an M2 Pro |
+|---|---|
+| `build` | `./build.sh` exits 0 and the result is a Mach-O 64-bit arm64 executable. |
+| `title` | The boot logos play and the main menu is drawn with its 3D scene. |
+| `level` | A new game from the menus loads the first campaign level (`WEDMmines01`, "Seal the Mines") and draws it: 1780 draw calls in the judged frame. |
+| `pad` | The left stick of an SDL virtual gamepad moved Glitch 49.83 feet in 3 s. With no input he did not move. |
+
+Not tested on macOS: a real gamepad, the keyboard and the mouse, sound (the
+checks run with `MA_MUTE=1` and open no audio device), play past the first
+seconds of the first level, saves, multiplayer, fullscreen, mods, and every
+launch mode other than `play`.
+
+The checks use these environment switches of the macOS build: `MA_MUTE=1`,
+`MA_LOG=<file>`, `MA_CAPTURE_DIR=<folder>` with `MA_CAPTURE_EVERY=<frames>`,
+`MA_PAD_SCRIPT=<file>`, `MA_VIRTUAL_PAD=<file>` and `MA_POS_TRACE=1`.
+`tools/macos_drive.py` describes each one.
+
+`tools/check_windows_build.sh` cross-compiles `ma_win.exe` on the Mac with
+mingw-w64. It proves that the Windows build still compiles and links. It does
+not run the exe.
+
 ## Configuration (`ma_win.ini`)
 
 | Section | Key | Default | Meaning |
@@ -215,7 +267,8 @@ canvas centred on screen.
 The tree builds as a 32-bit Windows graphical exe with mingw-w64. It refuses
 64-bit at CMake time on purpose: the code was written for a 2002-era 32-bit
 ABI (32-bit `long`, 4-byte pointers) and is layout-sensitive at class
-granularity, so a 64-bit build would corrupt struct layouts silently.
+granularity, so a 64-bit build would corrupt struct layouts silently. The
+macOS arm64 build is the one exception (see "Run it on macOS").
 
 ```
 cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-mingw-i686.cmake

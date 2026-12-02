@@ -28,6 +28,8 @@ What the game must do for this driver, in every build configuration:
 - "[ma] input: gamepad opened: <name>" for each gamepad that it opens through SDL.
 - MA_POS_TRACE=1: log "[ma] pos frame=<n> x= y= z=" with the world position of Glitch.
 - "[ma] direct level load" when a level is loaded without the menus.
+- "[ma] cutscene: start '<file>'" when a movie of a level starts, and "[ma] cutscene: end" when
+  it ends or the player skips it.
 - Ignore a pad file that it cannot parse. MA_MUTE=1: open no sound device.
 """
 import argparse
@@ -66,6 +68,7 @@ VPAD_NAME = "Metal Arms virtual pad"
 CRASH_RE = re.compile(r"\*\*\* CRASH \*\*\*|^\[ma\] (crash|fatal)|fang_Startup FAILED|_GameInit: FAILED"
                       r"|gameloop_Start returned 0|FANG ASSERT", re.M | re.I)
 DIRECT_LOAD_RE = re.compile(r"^\[ma\] direct level load", re.M)
+CUTSCENE_RE = re.compile(r"^\[ma\] cutscene: (start|end)", re.M)
 # Switches from the caller's shell that would press buttons or change the route or the data on their own.
 SCRUBBED = ("MA_PAD_SCRIPT", "MA_VIRTUAL_PAD", "MA_LEVEL", "MA_POS_TRACE", "MA_CAPTURE_DIR", "MA_CAPTURE_EVERY", "MA_LOG",
             "MA_PORT_MOD_ROOT")
@@ -249,6 +252,26 @@ def to_level(game, pad):
     return m.end()
 
 
+def skip_cutscene(game, pad):
+    """Skips the intro movie of the level with START, as a player can. The movie runs for minutes.
+
+    START outside a movie opens the pause menu, so each press follows a fresh look at the log.
+    """
+    def playing():
+        marks = CUTSCENE_RE.findall(game.text())
+        return bool(marks) and marks[-1] == "start"
+
+    game.wait(playing, 5)  # the movie starts some frames after the load marker
+    end = time.monotonic() + 60
+    while playing():
+        if not game.alive() or time.monotonic() > end:
+            say(f"FAIL: the intro movie of the level did not end ({game.why_dead() if not game.alive() else 'timeout'})")
+            return False
+        pad.press("START")
+        game.wait(lambda: not playing(), 3)
+    return True
+
+
 def title(args):
     drop_old(args.evidence, ["title.png", "title.log"])
     pad = ScriptPad(Path(args.stage).resolve().parent / "title-pad.txt")
@@ -280,10 +303,11 @@ def level(args):
     game = Game(args.bin, args.stage, {"MA_PAD_SCRIPT": str(pad.path)})
     try:
         loaded = to_level(game, pad)
-        if loaded is None:
+        if loaded is None or not skip_cutscene(game, pad):
             return 1
-        # The first captures after the load can still show the loading screen.
-        shots = game.wait(lambda: [c for c in game.captures(loaded) if c[1] >= LEVEL_MIN_DRAWS][2:], 60)
+        # The level fades in from black for about a second, so the judged frame is the seventh
+        # capture with the scene in it (3 s after the first one).
+        shots = game.wait(lambda: [c for c in game.captures(loaded) if c[1] >= LEVEL_MIN_DRAWS][6:], 60)
         if not shots:
             seen = [c[1] for c in game.captures(loaded)]
             say(f"FAIL: no frame with at least {LEVEL_MIN_DRAWS} draw calls after the load (draw counts seen: {seen[-8:]})")
@@ -330,7 +354,7 @@ def pad_run(args, name, hold_stick):
         if not game.wait(lambda: VPAD_NAME in pad_opened(game), 10):
             say(f"FAIL: the game did not open the virtual gamepad through SDL (opened: {pad_opened(game)})")
             return None
-        if to_level(game, script) is None:
+        if to_level(game, script) is None or not skip_cutscene(game, script):
             return None
         script.press("NONE")
         # Glitch must stand still before the measurement: the start of the level can still move him.
