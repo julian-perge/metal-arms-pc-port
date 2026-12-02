@@ -860,14 +860,16 @@ void CFLiquidVolume::Work()
 		// The wave grid damps by a fixed factor in each step, which was tuned for one step in each frame at
 		// 60 fps, the Xbox frame rate. It steps 60 times in each second of game time now, so the waves spread
 		// and fade the same at any frame rate. A frame takes a step when it brings the time owed to half a
-		// step or more, so a frame rate near 60 fps gets one step in each frame. A frame takes at most two
-		// steps, and a longer frame drops the rest of its time.
+		// step or more, so a frame rate near 60 fps gets one step in each frame and a paused frame gets none.
+		// A frame takes at most two steps, and a longer frame drops the time it has left.
 		m_fWaveStepSecs += FLoop_fPreviousLoopSecs;
 		for( u32 nStep = 0; ( nStep < 2 ) && ( m_fWaveStepSecs >= ( 0.5f / 60.0f ) ); ++nStep ) {
 			m_fWaveStepSecs -= ( 1.0f / 60.0f );
 			StepWaves( 1.0f / 60.0f );
 		}
-		FMATH_CLAMPMAX( m_fWaveStepSecs, ( 0.5f / 60.0f ) );
+		if( m_fWaveStepSecs >= ( 0.5f / 60.0f ) ) {
+			m_fWaveStepSecs = 0.0f;
+		}
 
 		if (m_pData->m_pEMBM)
 		{

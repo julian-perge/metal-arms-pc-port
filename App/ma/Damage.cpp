@@ -1141,6 +1141,7 @@ void CDamageForm::Init( void ) {
 	m_nDamageDelivery = DAMAGE_DELIVERY_ONE_SPECIFIC_ENTITY;
 	m_pDamageProfile = NULL;
 	m_fNormIntensity = 1.0f;
+	m_fLevelNormIntensity = 1.0f;
 
 	m_Epicenter_WS.Zero();
 
@@ -1355,10 +1356,12 @@ BOOL CDamageForm::_Work( void ) {
 	}
 
 	// A form that lasts and has a damage period of 0 deals damage in every frame, with an intensity that was
-	// tuned at 60 fps, the Xbox frame rate. In this frame it deals its intensity times 60 times the frame
-	// time, so it deals the same damage in each second at any frame rate. A form for this frame only
-	// (m_fSecsUntilFormRetired of 0) is one hit and keeps its full intensity.
-	const f32 fFullNormIntensity = m_fNormIntensity;
+	// tuned at 60 fps, the Xbox frame rate. In this frame its hit points and impulse use its intensity times
+	// 60 times the frame time, so it deals the same damage in each second at any frame rate. Rumble and the
+	// AI hearing radius are levels, not amounts for each frame, so they use the full intensity in
+	// m_fLevelNormIntensity. A form for this frame only (m_fSecsUntilFormRetired of 0) is one hit and keeps
+	// its full intensity.
+	m_fLevelNormIntensity = m_fNormIntensity;
 	if( ( m_fSecsUntilFormRetired != 0.0f ) && ( m_pDamageProfile->m_fDamagePeriod == 0.0f ) ) {
 		m_fNormIntensity *= 60.0f * FLoop_fPreviousLoopSecs;
 	}
@@ -1432,7 +1435,7 @@ BOOL CDamageForm::_Work( void ) {
 		}
 	}
 
-	m_fNormIntensity = fFullNormIntensity;
+	m_fNormIntensity = m_fLevelNormIntensity;
 
 	// Handle form retirement...
 
@@ -1775,10 +1778,10 @@ void CDamageForm::_InflictDamage_Impact( CEntity *pEntity ) {
 
 	_DamageData.m_fImpulseMag = m_fNormIntensity * m_pDamageProfile->m_ImpulseRange.m_fInnerValue;
 
-	_DamageData.m_fRumbleUnitIntensity = m_fNormIntensity * m_pDamageProfile->m_RumbleRange.m_fInnerValue;
+	_DamageData.m_fRumbleUnitIntensity = m_fLevelNormIntensity * m_pDamageProfile->m_RumbleRange.m_fInnerValue;
 	FMATH_CLAMP_UNIT_FLOAT( _DamageData.m_fRumbleUnitIntensity );
 
-	_DamageData.m_fAIAudibleRadius = m_fNormIntensity * m_pDamageProfile->m_fAIAudibleRadius;
+	_DamageData.m_fAIAudibleRadius = m_fLevelNormIntensity * m_pDamageProfile->m_fAIAudibleRadius;
 
 	// [ma] TEMP r17: impact intensity math (norm x InnerValue x unitHP) + the
 	// _DoesDamageDataHaveNonZeroIntensity gate inputs.
@@ -1861,10 +1864,10 @@ void CDamageForm::_InflictDamage_Ambient( CEntity *pEntity, const CFVec3A *pEpic
 
 	_DamageData.m_fImpulseMag = 0.0f;
 
-	_DamageData.m_fRumbleUnitIntensity = m_fNormIntensity * m_pDamageProfile->m_RumbleRange.m_fInnerValue;
+	_DamageData.m_fRumbleUnitIntensity = m_fLevelNormIntensity * m_pDamageProfile->m_RumbleRange.m_fInnerValue;
 	FMATH_CLAMP_UNIT_FLOAT( _DamageData.m_fRumbleUnitIntensity );
 
-	_DamageData.m_fAIAudibleRadius = m_fNormIntensity * m_pDamageProfile->m_fAIAudibleRadius;
+	_DamageData.m_fAIAudibleRadius = m_fLevelNormIntensity * m_pDamageProfile->m_fAIAudibleRadius;
 
 	if( _DoesDamageDataHaveNonZeroIntensity() ) {
 		BOOL bDoDamage = TRUE;
@@ -1921,7 +1924,7 @@ void CDamageForm::_InflictDamage_Blast( CFWorldTracker *pTracker ) {
 		}
 
 		_DamageData.m_fRumbleUnitIntensity = _ComputeRadialIntensity_Rumble( 0.0f );
-		_DamageData.m_fAIAudibleRadius = m_fNormIntensity * m_pDamageProfile->m_fAIAudibleRadius;
+		_DamageData.m_fAIAudibleRadius = m_fLevelNormIntensity * m_pDamageProfile->m_fAIAudibleRadius;
 
 		if( _DoesDamageDataHaveNonZeroIntensity() ) {
 			BOOL bDoDamage = TRUE;
@@ -2032,7 +2035,7 @@ void CDamageForm::_InflictDamage_Blast( CFWorldTracker *pTracker ) {
 		_DamageData.m_fRumbleUnitIntensity = _ComputeRadialIntensity_Rumble( fDistFromEpicenterToBoundSphereCenter );
 		FMATH_CLAMP_UNIT_FLOAT( _DamageData.m_fRumbleUnitIntensity );
 
-		_DamageData.m_fAIAudibleRadius = m_fNormIntensity * m_pDamageProfile->m_fAIAudibleRadius;
+		_DamageData.m_fAIAudibleRadius = m_fLevelNormIntensity * m_pDamageProfile->m_fAIAudibleRadius;
 
 		if( _DoesDamageDataHaveNonZeroIntensity() ) {
 			BOOL bDoDamage = TRUE;
@@ -2235,7 +2238,7 @@ void CDamageForm::_InflictDamage_Blast( CFWorldTracker *pTracker ) {
 	_DamageData.m_fRumbleUnitIntensity = _ComputeRadialIntensity_Rumble( fDistFromEpicenterToBoundSphereCenter );
 	FMATH_CLAMP_UNIT_FLOAT( _DamageData.m_fRumbleUnitIntensity );
 
-	_DamageData.m_fAIAudibleRadius = m_fNormIntensity * m_pDamageProfile->m_fAIAudibleRadius;
+	_DamageData.m_fAIAudibleRadius = m_fLevelNormIntensity * m_pDamageProfile->m_fAIAudibleRadius;
 
 	if( _DoesDamageDataHaveNonZeroIntensity() ) {
 		if( !bSetImpactPointAndAttackDir ) {
@@ -2339,7 +2342,7 @@ void CDamageForm::_SetupDamagerInfo( void ) {
 
 
 f32 CDamageForm::_ComputeRadialIntensity_Rumble( f32 fDist ) {
-	return CDamage::ComputeRadialIntensity_Rumble( fDist, m_pDamageProfile, m_fNormIntensity );
+	return CDamage::ComputeRadialIntensity_Rumble( fDist, m_pDamageProfile, m_fLevelNormIntensity );
 }
 
 

@@ -155,18 +155,11 @@ void CFAntenna::Work( void )
 		fboxfilter_Reset_f32( m_hFramerateFilter );
 	}
 
-	// A frame of length 0, such as the first frame after a streaming wait, has no finite 1/dt, and the
-	// spring below would turn into NaN and stay so. Such a frame leaves the spring as it is. A spring or base
-	// that is not finite for any other reason goes back to rest at the bone.
+	// A frame of length 0 has an inverse frame time of 0 while the game is paused and of FMATH_MAX_FLOAT
+	// otherwise (fdx8loop.cpp). In the box filter below, the first value shrinks the sway for many frames and
+	// the second can turn the spring into NaN. So a frame of length 0 leaves the antenna as it is.
 	if( FLoop_fPreviousLoopSecs <= 0.0f ) {
 		return;
-	}
-	if( !_IsFinite( m_vSpringPos ) || !_IsFinite( m_vSpringVel ) || !_IsFinite( m_vBasePos ) || !_IsFinite( m_vBaseVel ) ) {
-		m_vBasePos.Set( m_paBoneData[0].mOr.m_vPos );
-		m_vBaseVel.Zero();
-		m_vSpringPos.Zero();
-		m_vSpringVel.Zero();
-		fboxfilter_Reset_f32( m_hFramerateFilter );
 	}
 
 	fboxfilter_Add_f32( m_hFramerateFilter, FLoop_fPreviousLoopOOSecs );
@@ -230,6 +223,16 @@ void CFAntenna::Work( void )
 	FMATH_BIPOLAR_CLAMPMAX( m_vSpringPos.x, fMax );
 	FMATH_BIPOLAR_CLAMPMAX( m_vSpringPos.y, fMax );
 	FMATH_BIPOLAR_CLAMPMAX( m_vSpringPos.z, fMax );
+
+	// The clamps above keep a NaN. A spring or base that is not finite goes back to rest at the bone
+	// before AnimateBone reads it, so the antenna never draws from NaN.
+	if( !_IsFinite( m_vSpringPos ) || !_IsFinite( m_vSpringVel ) || !_IsFinite( m_vBasePos ) || !_IsFinite( m_vBaseVel ) ) {
+		m_vBasePos.Set( m_paBoneData[0].mOr.m_vPos );
+		m_vBaseVel.Zero();
+		m_vSpringPos.Zero();
+		m_vSpringVel.Zero();
+		fboxfilter_Reset_f32( m_hFramerateFilter );
+	}
 }
 
 //-----------------------------------------------------------------------------
