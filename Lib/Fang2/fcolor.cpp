@@ -530,7 +530,10 @@ static float _GetFlickerIntensity( _FlickerType_t nFlickerType ) {
 static void _GenerateMotif_Lightning( FColorMotif_e nRootMotif ) {
 	f32 fFrame, fIntensity;
 
-	fFrame = (f32)((u32)((f32)_nMotifPassCount * (123456789.0f * 0.5f)) & 0xfff);
+	// The product passes 2^32 after 70 passes. The 32-bit Windows build converts it through a 64-bit integer
+	// and keeps the low 32 bits, which gives a new phase in each pass. arm64 would hold it at 0xffffffff and
+	// the lightning would stop changing, so the conversion goes through u64 on every build.
+	fFrame = (f32)((u32)(u64)((f32)_nMotifPassCount * (123456789.0f * 0.5f)) & 0xfff);
 	fIntensity = 0.0f;
 
 	if( _fLightningIntensity ) {
