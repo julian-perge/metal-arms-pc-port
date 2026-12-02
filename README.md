@@ -122,7 +122,7 @@ first, then the stored `[Paths] MasterFile`, then the old flat
 | *(none)* | Retail-mode launch dialog (dev rows hidden, no debug log) |
 | `play` | Boot straight into the campaign in retail mode |
 | `dev` | Development mode: boot-mode chooser, dev menu, dev cheats, Level jump on the launch dialog |
-| `autorun` | Development mode, boot straight in (the original vcproj behavior) |
+| `autorun` | Development mode, boot straight in (the behavior of the original PC build) |
 | `mod <folder>` | Force one runtime profile and enable mod loading for this run (testing; `-mod=...` also works) |
 
 Retail mode never writes a log file, ignores the dev-only debug options, and
@@ -228,9 +228,9 @@ cmake --build build -j8
   `binkw32.dll` import. `-DMA_BINK_BACKEND=external` keeps the RAD
   `binkw32.dll` fallback build. See
   `Lib/Bink/internal/README.md` for validation and known gaps.
-- The original `*.vcproj`/`make_ma*.bat` Visual Studio .NET 2003 projects are
-  kept for reference; the MFC debug shell (`MA_BUILD_SHELL`) is not buildable
-  here and is excluded.
+- CMake is the only build system. The original Visual Studio project files are
+  not in the repo, and `cmake/sources_*.cmake` lists the files of each target.
+  The MFC debug shell (`MA_BUILD_SHELL`) is not buildable here and is excluded.
 - The engine also served the GameCube/PS2 builds of the game (the PPC-era
   code paths are still in the tree under `FANG_PLATFORM_GC`/`_PS2`); the
   Windows build itself uses the Xbox layout rules - 16-byte alignment on the
@@ -239,7 +239,7 @@ cmake --build build -j8
   compatibility mode on a Windows build: it disables the SSE (`__m128`) paths
   in the vector types and activates the `#if FANG_WINGC` code branches, which
   is where this port's gameplay parity fixes live. It must agree across every
-  translation unit - the original vcprojs built some libraries with it and
+  translation unit - the original Visual Studio projects built some libraries with it and
   others without, which silently mismatched struct layouts. This port builds
   with `MA_WINGC=ON`; the retail-provenance leak paths remain in the `#else`.
 - The engine (`Lib/Fang2/dx`) drives D3D8 directly. On modern Windows the game
