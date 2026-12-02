@@ -1559,7 +1559,7 @@ static BOOL _RunGame( void )
 	pVidWin->nIconIDI			= 0;
 	pVidWin->bAllowPowerSuspend	= TRUE;
 	pVidWin->pFcnSuspend		= NULL;
-	strcpy( pVidWin->szWindowTitle, "Mettle Arms" );
+	strcpy( pVidWin->szWindowTitle, "Metal Arms: Glitch in the System" );
 
 	// PC port: retail mode unless -dev/autorun asked for the development shell.
 	// Sets Gameloop_bRetailMode + Fang_bDevOverlays before the game thread
