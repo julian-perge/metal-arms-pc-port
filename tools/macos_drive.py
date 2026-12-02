@@ -566,8 +566,8 @@ def slide_run(args, name, cap, report):
         kinds = {}
         for f in frames:
             if not f[2]:
-                name = SURFACE_NAMES[f[3]] if 0 <= f[3] < len(SURFACE_NAMES) else str(f[3])
-                kinds[name] = kinds.get(name, 0) + 1
+                kind = SURFACE_NAMES[f[3]] if 0 <= f[3] < len(SURFACE_NAMES) else str(f[3])
+                kinds[kind] = kinds.get(kind, 0) + 1
         low_traction = sum(1 for f in frames if not f[2] and f[4] < 1.0)
         tell(f"  surface on ground frames: {', '.join(f'{k} {v}' for k, v in sorted(kinds.items()))}; "
              f"traction below 1 on {low_traction} ground frames")
@@ -594,7 +594,8 @@ def slide_run(args, name, cap, report):
 
 def slide(args):
     """Measures the slide twice: with the default frame rate cap of 60, and with no cap."""
-    drop_old(args.evidence, ["slide.txt", "slide.log", "slide-60.log", "slide-uncapped.log"])
+    drop_old(args.evidence, ["slide.txt", "slide.log", "slide-60.log", "slide-uncapped.log"]
+             + [f"slide-{kind}.log" for kind in SURFACE_NAMES])
     report = []
     try:
         for name, cap in (("60", 60), ("uncapped", 0)):
