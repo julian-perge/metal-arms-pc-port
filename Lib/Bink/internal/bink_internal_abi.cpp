@@ -44,6 +44,9 @@
 #undef max
 #endif
 
+/* The game's log function (Lib/Fang2/fang.cpp). It is outside the namespace below, so it links to the game. */
+extern int fang_DevPrintf(const char* format, ...);
+
 namespace {
 
 char g_error[512] = "no error";
@@ -91,6 +94,23 @@ void logLine(const char* format, ...) {
   va_end(args);
   std::fputc('\n', file);
   std::fflush(file);
+}
+
+/* MA_SOUND_PEAKS=1 logs the peak level of the movie sound once a second into the game log, as
+ * "[ma] sound peak src=movie name=<file> dbfs=<level> t=<seconds>". The level is that of the PCM written into the movie
+ * sound buffer, with the movie volume applied. fdx8audio.cpp logs the sound streams of the game in the same
+ * way, so the two can be compared. */
+static char g_peakMovieName[64] = {};
+static float g_peakLevel = 0.0f;
+static LONGLONG g_peakWindowStart = 0;
+
+static bool soundPeaksOn() {
+  static int on = -1;
+  if (on < 0) {
+    const char* value = std::getenv("MA_SOUND_PEAKS");
+    on = (value && value[0] == '1') ? 1 : 0;
+  }
+  return on == 1;
 }
 
 /* Selected Bink sound track IDs, set by BinkSetSoundTrack before BinkOpen. */
@@ -178,6 +198,31 @@ void audioUpdatePlayed(Movie* movie) {
     audio.playedBytes = audio.totalWritten;
 }
 
+static void soundPeakMeasure(const AudioRing& audio, const U8* data, U32 bytes) {
+  if (audio.format.wBitsPerSample != 16) return;
+  const S16* samples = reinterpret_cast<const S16*>(data);
+  int maxLevel = 0;
+  for (U32 i = 0; i < bytes / 2; ++i) {
+    const int level = samples[i] < 0 ? -samples[i] : samples[i];
+    if (level > maxLevel) maxLevel = level;
+  }
+  const float level = (maxLevel / 32768.0f) * (audio.volume / 32768.0f);
+  if (level > g_peakLevel) g_peakLevel = level;
+
+  LARGE_INTEGER now, frequency;
+  QueryPerformanceCounter(&now);
+  QueryPerformanceFrequency(&frequency);
+  if (g_peakWindowStart == 0) {
+    g_peakWindowStart = now.QuadPart;
+  } else if (now.QuadPart - g_peakWindowStart >= frequency.QuadPart) {
+    fang_DevPrintf("[ma] sound peak src=movie name=%s dbfs=%.1f t=%.3f\n", g_peakMovieName,
+                   g_peakLevel > 0.0f ? 20.0f * std::log10(g_peakLevel) : -999.0f,
+                   (double)now.QuadPart / (double)frequency.QuadPart);
+    g_peakLevel = 0.0f;
+    g_peakWindowStart = now.QuadPart;
+  }
+}
+
 U32 audioBuffered(const Movie* movie) {
   const AudioRing& audio = movie->audio;
   if (!audio.available) return 0;
@@ -213,6 +258,7 @@ void audioWrite(Movie* movie, const U8* data, U32 bytes) {
   std::memcpy(part1, data, bytes1);
   if (bytes2) std::memcpy(part2, data + bytes1, bytes2);
   IDirectSoundBuffer8_Unlock(audio.buffer, part1, bytes1, part2, bytes2);
+  if (soundPeaksOn()) soundPeakMeasure(audio, data, bytes);
 
   audio.writePos = (audio.writePos + bytes) % audio.bufferBytes;
   audio.totalWritten += bytes;
@@ -701,6 +747,16 @@ HBINK RADEXPLINK BinkOpen(const char* name, U32 flags) {
   }
   QueryPerformanceFrequency(&movie->qpcFreq);
   movie->FrameNum = 1;
+
+  if (soundPeaksOn()) {
+    const char* base = name;
+    for (const char* p = name; *p; ++p) {
+      if (*p == '\\' || *p == '/') base = p + 1;
+    }
+    std::snprintf(g_peakMovieName, sizeof(g_peakMovieName), "%s", base);
+    g_peakLevel = 0.0f;
+    g_peakWindowStart = 0;
+  }
 
 #if defined(__APPLE__)
   /* The game passes a Windows path, and the fallback below opens it with fopen. */

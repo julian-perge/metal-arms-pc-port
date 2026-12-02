@@ -85,6 +85,13 @@ struct _Stream_t
 	u64 uBytesWrittenTotal;
 	u64 uBytesPlayedTotal;
 
+	// MA_SOUND_PEAKS: the highest sample level written since nPeakWindowStart, with the stream volume applied.
+	f32 fPeakLevel;
+	s64 nPeakWindowStart;
+	// The time of the last Play() in seconds of the performance counter. The stream end line compares the time
+	// since then with the seconds that the play cursor advanced, so a test can see whether a long frame lost sound.
+	f64 fPlayStartTime;
+
 	u32 uBufferSize;
 	u32 uWritePos;
 	u32 uPlayPosLast;
@@ -331,6 +338,119 @@ static f32 _fEmittersListenersWorkDelay, _fOOEmittersListenersWorkDelay; // (use
 static BOOL _bSkipEmittersListenersWorkDelay;
 static u32 _uTimeStamp;
 static s32 _anVolumes[ _UNIQUE_VOLUME_LEVELS ]; // Optimization.
+
+// MA_SOUND_PEAKS=1 logs sound levels into the game log once a second, as
+// "[ma] sound peak src=<source> name=<sound> dbfs=<level> t=<seconds>". The sources here are the music and speech
+// streams (the PCM written into the stream buffer, with the stream volume and the master volume applied) and
+// the 2D and 3D emitters (the peak of the wave when the emitter starts or changes volume, with the emitter
+// volume and the master volume applied, but without the distance gain of a 3D emitter). bink_internal_abi.cpp
+// logs the movie sound, and compat/macos/dsound_sdl.cpp logs the macOS output mix with its 3D part after
+// distance. tools/macos_drive.py lists the switch.
+static s32 _nSoundPeaks = -1;
+
+static BOOL _SoundPeaksOn( void )
+{
+	if( _nSoundPeaks < 0 )
+	{
+		const char *pszSoundPeaks = getenv( "MA_SOUND_PEAKS" );
+		_nSoundPeaks = ( pszSoundPeaks && pszSoundPeaks[0] == '1' ) ? 1 : 0;
+	}
+	return _nSoundPeaks;
+}
+
+static BOOL _SoundPeakWindowEnded( s64 *pnWindowStart )
+{
+	LARGE_INTEGER nNow, nFrequency;
+	QueryPerformanceCounter( &nNow );
+	QueryPerformanceFrequency( &nFrequency );
+	if( 0 == *pnWindowStart )
+	{
+		*pnWindowStart = nNow.QuadPart;
+		return FALSE;
+	}
+	if( ( nNow.QuadPart - *pnWindowStart ) < nFrequency.QuadPart )
+	{
+		return FALSE;
+	}
+	*pnWindowStart = nNow.QuadPart;
+	return TRUE;
+}
+
+// The time of a peak line in seconds of the performance counter. bink_internal_abi.cpp, dsound_sdl.cpp and the
+// "[ma] pos" line of game.cpp use the same clock, so tools/log_patterns.toml can put their lines in order.
+static f64 _SoundPeakTime( void )
+{
+	LARGE_INTEGER nNow, nFrequency;
+	QueryPerformanceCounter( &nNow );
+	QueryPerformanceFrequency( &nFrequency );
+	return (f64)nNow.QuadPart / (f64)nFrequency.QuadPart;
+}
+
+static f32 _SoundPeakDb( f32 fLevel )
+{
+	return ( fLevel > 0.0f ) ? 20.0f * log10f( fLevel ) : -999.0f;
+}
+
+static s32 _SoundPeakOfPCM16( const s16 *pnSamples, u32 uSamples )
+{
+	s32 nMax = 0;
+	for( u32 i = 0; i < uSamples; ++i )
+	{
+		s32 nLevel = pnSamples[ i ] < 0 ? -(s32)pnSamples[ i ] : (s32)pnSamples[ i ];
+		if( nLevel > nMax )
+		{
+			nMax = nLevel;
+		}
+	}
+	return nMax;
+}
+
+// The loudest emitter level of the current second, for 2D ([0]) and 3D ([1]) emitters.
+struct _EmitterPeak_t
+{
+	f32 fLevel;
+	s64 nWindowStart;
+	char szName[ FDATA_AUDIO_FILENAME_LEN ];
+};
+static _EmitterPeak_t _aEmitterPeaks[ 2 ];
+
+static void _EmitterMeasurePeak( const _VirtualEmitter_t *poVirtualEmitter, f32 fVolume, BOOL b3D )
+{
+	const FDataWvbFile_Wave_t *poWave = (FDataWvbFile_Wave_t *)fang_Ptr( poVirtualEmitter->oWaveHandle );
+	const FDataWvbFile_Bank_t *poBank = (FDataWvbFile_Bank_t *)fang_Ptr( poWave->oBankHandle );
+	const WAVEFORMATEX *pFormat = (WAVEFORMATEX *)fang_Ptr( (u32)poBank->pData + ( poWave->uIndex * sizeof( FDX8Data_WaveFormatEx_t ) ) );
+	if( ( WAVE_FORMAT_PCM != pFormat->wFormatTag ) || ( 16 != pFormat->wBitsPerSample ) )
+	{
+		return;
+	}
+
+	const s16 *pnSamples = (const s16 *)fang_Ptr( (u32)poBank->pData + ( poBank->uWaves * sizeof( FDX8Data_WaveFormatEx_t ) ) + poWave->uOffset );
+	f32 fLevel = ( (f32)_SoundPeakOfPCM16( pnSamples, poWave->uLength / 2 ) / 32768.0f )
+		* powf( 10.0f, (f32)_anVolumes[ fmath_FloatToU32( _UNIQUE_FLOAT_VOL_LEVEL_INDICES * fVolume ) ] * ( 1.0f / 2000.0f ) );
+
+	_EmitterPeak_t *pPeak = &_aEmitterPeaks[ b3D ? 1 : 0 ];
+	if( fLevel > pPeak->fLevel )
+	{
+		pPeak->fLevel = fLevel;
+		fclib_strncpy( pPeak->szName, poWave->szName, sizeof( pPeak->szName ) - 1 );
+		pPeak->szName[ sizeof( pPeak->szName ) - 1 ] = 0;
+	}
+}
+
+// Called once a frame. Logs the emitter levels of a second that has ended, when an emitter started in it.
+static void _EmitterLogPeaks( void )
+{
+	for( u32 i = 0; i < 2; ++i )
+	{
+		_EmitterPeak_t *pPeak = &_aEmitterPeaks[ i ];
+		if( _SoundPeakWindowEnded( &pPeak->nWindowStart ) && ( pPeak->fLevel > 0.0f ) )
+		{
+			DEVPRINTF( "[ma] sound peak src=%s name=%s dbfs=%.1f t=%.3f\n", i ? "sfx3d" : "sfx2d", pPeak->szName, _SoundPeakDb( pPeak->fLevel ), _SoundPeakTime() );
+			pPeak->fLevel = 0.0f;
+		}
+	}
+}
+
 
 // Streams.
 static u32 _uMaxStreams;
@@ -1368,6 +1488,11 @@ void faudio_Work( void )
 	_TrackEmittersProgress( _paoVirtualEmittersListActive3D );
 	//
 	////
+
+	if( _SoundPeaksOn() )
+	{
+		_EmitterLogPeaks();
+	}
 
 	//// TEMP: periodic audio state snapshot (tells us if a master volume or the
 	//// duck factor is what makes world SFX inaudible).
@@ -4124,6 +4249,9 @@ void _ApplyRealEmittersChanges( FLinkRoot_t *poVirtualEmittersListActive ) {
 					fVolume = FAudio_fMasterSfxUnitVol * poVirtualEmitter->fVolumeDucked;
 					FMATH_CLAMP_UNIT_FLOAT( fVolume );
 					pDSBuffer->SetVolume( _anVolumes[ fmath_FloatToU32( _UNIQUE_FLOAT_VOL_LEVEL_INDICES * fVolume ) ] );					
+					if( _SoundPeaksOn() ) {
+						_EmitterMeasurePeak( poVirtualEmitter, fVolume, ( NULL != poVirtualEmitter->poRealEmitter->poDS3DBuffer ) );
+					}
 				}
 				
 				// Frequency.
@@ -4276,6 +4404,52 @@ static void _StreamSeekToStart( _Stream_t *poStream )
 	poStream->bEOF                 = FALSE;
 }
 
+static f32 _StreamGain( const _Stream_t *poStream )
+{
+	f32 fVolume = poStream->fVolume * ( poStream->bTreatAsSfx ? FAudio_fMasterSfxUnitVol : FAudio_fMasterMusicUnitVol );
+	FMATH_CLAMP_UNIT_FLOAT( fVolume );
+	return powf( 10.0f, (f32)_anVolumes[ fmath_FloatToU32( _UNIQUE_FLOAT_VOL_LEVEL_INDICES * fVolume ) ] * ( 1.0f / 2000.0f ) );
+}
+
+static void _StreamLogPeak( _Stream_t *poStream )
+{
+	DEVPRINTF( "[ma] sound peak src=%s name=%s dbfs=%.1f t=%.3f\n", poStream->bTreatAsSfx ? "speech" : "music", poStream->szName,
+		_SoundPeakDb( poStream->fPeakLevel ), _SoundPeakTime() );
+	poStream->fPeakLevel = 0.0f;
+}
+
+static void _StreamMeasurePeak( _Stream_t *poStream, const u8 *pbyPCM, u32 uBytes )
+{
+	if( ( 16 != poStream->oWavFormat.WaveFormatEx.wBitsPerSample ) && ( FDX8DATA_WAVEFORMATEX_ID_XBOX_ADPCM != poStream->oWavFormat.WaveFormatEx.wFormatTag ) )
+	{
+		return;
+	}
+
+	f32 fLevel = ( (f32)_SoundPeakOfPCM16( (const s16 *)pbyPCM, uBytes / 2 ) / 32768.0f ) * _StreamGain( poStream );
+	if( fLevel > poStream->fPeakLevel )
+	{
+		poStream->fPeakLevel = fLevel;
+	}
+
+	if( _SoundPeakWindowEnded( &poStream->nPeakWindowStart ) )
+	{
+		_StreamLogPeak( poStream );
+	}
+}
+
+// Logs the byte counts that decide the end of a stream (see _StreamRefill), so a test can tell a stream
+// that ran out of written data from one that the game stopped.
+static void _StreamLogEnd( _Stream_t *poStream, cchar *pszWhy )
+{
+	DEVPRINTF( "[ma] stream end name=%s why=%s played=%llu written=%llu secs=%.2f wall=%.2f eof=%d\n", poStream->szName, pszWhy,
+		(unsigned long long)poStream->uBytesPlayedTotal, (unsigned long long)poStream->uBytesWrittenTotal,
+		poStream->fSecondsPlayed, _SoundPeakTime() - poStream->fPlayStartTime, (int)poStream->bEOF );
+	if( _SoundPeaksOn() && ( poStream->fPeakLevel > 0.0f ) )
+	{
+		_StreamLogPeak( poStream );
+	}
+}
+
 static void _StreamWritePCM( _Stream_t *poStream, const u8 *pbyPCM, u32 uBytes )
 {
 	if( ( ! poStream->poDSBuffer ) || ( 0 == uBytes ) )
@@ -4306,6 +4480,11 @@ static void _StreamWritePCM( _Stream_t *poStream, const u8 *pbyPCM, u32 uBytes )
 	}
 
 	poStream->poDSBuffer->Unlock( pData1, dwBytes1, pData2, dwBytes2 );
+
+	if( _SoundPeaksOn() )
+	{
+		_StreamMeasurePeak( poStream, pbyPCM, uBytes );
+	}
 
 	poStream->uBytesWrittenTotal += uBytes;
 	poStream->uWritePos = ( poStream->uWritePos + uBytes ) % poStream->uBufferSize;
@@ -4551,6 +4730,7 @@ static void _StreamRefill( _Stream_t *poStream )
 	if( poStream->bEOF && ( ! poStream->bIsLooping ) && ( FAUDIO_STREAM_STATE_PLAYING == poStream->oeState ) &&
 		( poStream->uBytesPlayedTotal >= poStream->uBytesWrittenTotal ) )
 	{
+		_StreamLogEnd( poStream, "played_all" );
 		_StreamFinish( poStream );
 	}
 }
@@ -4802,6 +4982,7 @@ void CFAudioStream::Destroy( void )
 
 	if( FAUDIO_STREAM_STATE_PLAYING == poStream->oeState )
 	{
+		_StreamLogEnd( poStream, "destroy" );
 		if( poStream->pEndOfPlayCallback )
 		{
 			poStream->pEndOfPlayCallback( poStream->poAudioStream );
@@ -5008,6 +5189,9 @@ void CFAudioStream::Play( u32 uLoops /* = 1 */ )
 	poStream->uPlayPosLast       = 0;
 	poStream->uBytesWrittenTotal = 0;
 	poStream->uBytesPlayedTotal  = 0;
+	poStream->fPeakLevel         = 0.0f;
+	poStream->nPeakWindowStart   = 0;
+	poStream->fPlayStartTime     = _SoundPeakTime();
 
 	if( uLoops )
 	{
@@ -5111,6 +5295,7 @@ void CFAudioStream::Stop( BOOL bAfterCurrentLoop )
 
 	if( ! bAfterCurrentLoop )
 	{
+		_StreamLogEnd( poStream, "stop" );
 		_StreamFinish( poStream );
 		_bSkipStreamsWorkDelay = FALSE;
 	}

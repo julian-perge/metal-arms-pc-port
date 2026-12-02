@@ -728,8 +728,28 @@ BOOL game_Work( void ) {
 		return TRUE;
 	}
 
-	// MA_POS_TRACE=1 logs the world position of Glitch every sixth frame. tools/check_macos.sh pad
-	// reads these lines, and a test run on Windows can read them the same way.
+	// MA_LONG_FRAME=<frame>:<milliseconds> makes that one frame longer by the given time. A test uses it to see
+	// what a long frame does to the sound streams, which the game thread fills once a frame. The frame is a value
+	// of FVid_nFrameCounter in a level, because game_Work runs only there.
+	{
+		static s32 _nLongFrame = -2;
+		static u32 _uLongFrameMs = 0;
+
+		if( _nLongFrame == -2 ) {
+			const char *pszLongFrame = getenv( "MA_LONG_FRAME" );
+			unsigned int uFrame = 0, uMs = 0;
+			_nLongFrame = ( pszLongFrame && sscanf( pszLongFrame, "%u:%u", &uFrame, &uMs ) == 2 ) ? (s32)uFrame : -1;
+			_uLongFrameMs = uMs;
+		}
+		if( _nLongFrame >= 0 && FVid_nFrameCounter == (u32)_nLongFrame ) {
+			DEVPRINTF( "[ma] long frame %u: %u ms\n", FVid_nFrameCounter, _uLongFrameMs );
+			Sleep( _uLongFrameMs );
+		}
+	}
+
+	// MA_POS_TRACE=1 logs the world position of Glitch every sixth frame, with the time in seconds of the
+	// performance counter. tools/check_macos.sh pad reads these lines, tools/log_patterns.toml reads the frame
+	// rate from them, and a test run on Windows can read them the same way.
 	{
 		static s32 _nPosTrace = -1;
 
@@ -739,7 +759,11 @@ BOOL game_Work( void ) {
 		}
 		if( _nPosTrace && Player_aPlayer[0].m_pEntityOrig && ( FVid_nFrameCounter % 6 ) == 0 ) {
 			const CFVec3A *pPos = &Player_aPlayer[0].m_pEntityOrig->MtxToWorld()->m_vPos;
-			DEVPRINTF( "[ma] pos frame=%u x=%.3f y=%.3f z=%.3f\n", FVid_nFrameCounter, pPos->x, pPos->y, pPos->z );
+			LARGE_INTEGER nNow, nFrequency;
+			QueryPerformanceCounter( &nNow );
+			QueryPerformanceFrequency( &nFrequency );
+			DEVPRINTF( "[ma] pos frame=%u x=%.3f y=%.3f z=%.3f t=%.3f\n", FVid_nFrameCounter, pPos->x, pPos->y, pPos->z,
+				(f64)nNow.QuadPart / (f64)nFrequency.QuadPart );
 		}
 	}
 
