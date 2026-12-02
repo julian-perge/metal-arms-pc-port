@@ -1,0 +1,99 @@
+#!/usr/bin/env bash
+# Proof that the native macOS build exists, runs the owner's disc data and reads a gamepad.
+#
+#   tools/check_macos.sh [build|title|level|pad|all]     (default: all)
+#
+# build  ./build.sh exits 0, and build/macos/metalarms is a Mach-O 64-bit arm64 executable
+#        with no other architecture in it.
+# title  The built game starts in the `play` launch mode on assets/ and reaches the title
+#        screen or the main menu. The frame goes to <evidence>/title.png.
+# level  The game is walked with scripted pad input from the `play` launch mode through the
+#        menus into the first campaign level. The game's own log must name the loaded level,
+#        the frame must have the draw calls of a 3D scene, and it must be lit. The frame goes
+#        to <evidence>/level.png. A direct level load does not count.
+# pad    A stick state sent through an SDL virtual gamepad must move Glitch in the level: his
+#        world position from the game's log changes while the stick is held, and stays the
+#        same in a second run with no input.
+#
+# Evidence goes to $MA_EVIDENCE_DIR, or build/evidence when that is unset. Each mode prints
+# PASS or FAIL lines and exits 0 only when every criterion of the mode passed. The checks
+# play no sound (MA_MUTE=1).
+set -uo pipefail
+SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+cd "$(dirname "$0")/.."
+
+MODE="${1:-all}"
+BIN="build/macos/metalarms"
+MST="assets/mettlearms_xb.mst"
+EVIDENCE="${MA_EVIDENCE_DIR:-build/evidence}"
+
+fail() { echo "FAIL: $*"; exit 1; }
+pass() { echo "PASS: $*"; }
+
+need_macos() {
+    [ "$(uname -s)" = "Darwin" ] || fail "host is $(uname -s), this check is for macOS"
+    [ "$(uname -m)" = "arm64" ] || fail "host is $(uname -m), this check is for Apple Silicon"
+    # Under Rosetta uname still says arm64 only for native shells, so ask the kernel as well.
+    [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = "0" ] || fail "this shell runs under Rosetta"
+}
+
+need_binary() {
+    [ -f "$BIN" ] || fail "no built binary at $BIN"
+    local kind archs
+    kind="$(file -b "$BIN")"
+    case "$kind" in
+        "Mach-O 64-bit executable arm64"*) pass "$BIN: $kind" ;;
+        *) fail "$BIN is not a Mach-O 64-bit arm64 executable: $kind" ;;
+    esac
+    [ -x "$BIN" ] || fail "$BIN is not executable"
+    archs="$(lipo -archs "$BIN" 2>/dev/null)"
+    [ "$archs" = "arm64" ] || fail "$BIN holds the architectures '$archs', expected arm64 only"
+    pass "$BIN holds arm64 code only"
+}
+
+need_data() {
+    [ -f "$MST" ] || fail "$MST is missing (extract your own disc into assets/)"
+    pass "$MST is present"
+}
+
+check_build() {
+    need_macos
+    mkdir -p build/check
+    echo "--- ./build.sh (log: build/check/build.log) ---"
+    ./build.sh > build/check/build.log 2>&1
+    local rc=$?
+    tail -n 12 build/check/build.log
+    [ "$rc" -eq 0 ] || fail "./build.sh exited $rc"
+    pass "./build.sh exited 0"
+    need_binary
+    pass "build"
+}
+
+run_driver() {
+    local mode="$1"
+    need_macos
+    need_binary
+    need_data
+    command -v uv >/dev/null 2>&1 || fail "uv is not installed (tools/macos_drive.py runs through uv)"
+    mkdir -p "$EVIDENCE"
+    uv run --quiet --script tools/macos_drive.py "$mode" --bin "$BIN" --stage "build/check/$mode" --evidence "$EVIDENCE"
+    local rc=$?
+    [ "$rc" -eq 0 ] || fail "$mode (driver exited $rc)"
+    pass "$mode"
+}
+
+case "$MODE" in
+    build) check_build ;;
+    title|level|pad) run_driver "$MODE" ;;
+    all)
+        rc=0
+        for m in build title level pad; do
+            echo "=== tools/check_macos.sh $m ==="
+            ( "$SELF" "$m" ) || rc=1
+            echo
+        done
+        if [ "$rc" -eq 0 ]; then echo "ALL PASS"; else echo "SOME CHECKS FAILED"; fi
+        exit "$rc"
+        ;;
+    *) echo "usage: tools/check_macos.sh [build|title|level|pad|all]" >&2; exit 2 ;;
+esac
