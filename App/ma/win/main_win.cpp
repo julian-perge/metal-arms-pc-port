@@ -1675,6 +1675,10 @@ int WINAPI WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 	_InstallCrashSignals();
 #else
 	AddVectoredExceptionHandler( 1, _CrashLogger );
+
+	// Windows gives real pixel sizes only to a process that says it handles high-DPI screens. Without this, a
+	// desktop scaled to 150 percent reports a smaller size, and Windows stretches the window of the game.
+	SetProcessDPIAware();
 #endif
 
 	CoInitialize( NULL );
