@@ -126,6 +126,10 @@ struct _AdapterInfo_t
 	_VidModeInfo_t *pVidModeArray;
 
 	u32 nD3DAdapterIndex;
+
+	// The desktop size when the adapter was enumerated. fvid_CreateWindow falls back to it.
+	u32 nDesktopWidth;
+	u32 nDesktopHeight;
 };
 
 
@@ -623,32 +627,52 @@ BOOL fvid_CreateWindow( const FVidWin_t *pWinInfo )
 	// 320x200 16-bit, a paletted mode the renderer's cube map cannot use, which
 	// then faults.
 	const BOOL bWantWindowed = ( pWinInfo->VidMode.nFlags & FVID_MODEFLAG_WINDOWED ) != 0;
+
+	// A size that the display cannot show falls back to the desktop size, which fvid_Enumerate always lists.
 	BOOL bHaveResolutionMatch = FALSE;
-	for( u32 nPass = 0; nPass < 2 && !bHaveResolutionMatch; nPass++ )
+	u32 nWantWidth = pWinInfo->VidMode.nPixelsAcross;
+	u32 nWantHeight = pWinInfo->VidMode.nPixelsDown;
+	for( u32 nTry = 0; nTry < 2 && !bHaveResolutionMatch; nTry++ )
 	{
-		const BOOL bEnforceFlags = ( nPass == 0 );
-		u32 nBestColour = 0;
-		for( i=0; i<pCurAdapterInfo->nVidModeCount; i++ ) 
+		if( nTry == 1 )
 		{
-			const FVidMode_t *pM = &pCurAdapterInfo->pVidModeArray[i].VidMode;
+			if( pCurAdapterInfo->nDesktopWidth == 0 || pCurAdapterInfo->nDesktopHeight == 0 ) break;
+			nWantWidth = pCurAdapterInfo->nDesktopWidth;
+			nWantHeight = pCurAdapterInfo->nDesktopHeight;
+		}
+		for( u32 nPass = 0; nPass < 2 && !bHaveResolutionMatch; nPass++ )
+		{
+			const BOOL bEnforceFlags = ( nPass == 0 );
+			u32 nBestColour = 0;
+			for( i=0; i<pCurAdapterInfo->nVidModeCount; i++ ) 
+			{
+				const FVidMode_t *pM = &pCurAdapterInfo->pVidModeArray[i].VidMode;
 
-			if( pM->nPixelsAcross != pWinInfo->VidMode.nPixelsAcross ) continue;
-			if( pM->nPixelsDown  != pWinInfo->VidMode.nPixelsDown )  continue;
-			if( bEnforceFlags && ( ( pM->nFlags & FVID_MODEFLAG_WINDOWED ) != 0 ) != bWantWindowed ) continue;
+				if( pM->nPixelsAcross != nWantWidth ) continue;
+				if( pM->nPixelsDown  != nWantHeight )  continue;
+				if( bEnforceFlags && ( ( pM->nFlags & FVID_MODEFLAG_WINDOWED ) != 0 ) != bWantWindowed ) continue;
 
-			if( pM->nColorBits == pWinInfo->VidMode.nColorBits ) {
-				// Exact colour depth match...
-				pCurVidModeInfo = &pCurAdapterInfo->pVidModeArray[i];
-				bHaveResolutionMatch = TRUE;
-				break;
-			}
+				if( pM->nColorBits == pWinInfo->VidMode.nColorBits ) {
+					// Exact colour depth match...
+					pCurVidModeInfo = &pCurAdapterInfo->pVidModeArray[i];
+					bHaveResolutionMatch = TRUE;
+					break;
+				}
 
-			if( !bHaveResolutionMatch || pM->nColorBits > nBestColour ) {
-				nBestColour = pM->nColorBits;
-				pCurVidModeInfo = &pCurAdapterInfo->pVidModeArray[i];
-				bHaveResolutionMatch = TRUE;
+				if( !bHaveResolutionMatch || pM->nColorBits > nBestColour ) {
+					nBestColour = pM->nColorBits;
+					pCurVidModeInfo = &pCurAdapterInfo->pVidModeArray[i];
+					bHaveResolutionMatch = TRUE;
+				}
 			}
 		}
+	}
+	if( bHaveResolutionMatch &&
+		( nWantWidth != pWinInfo->VidMode.nPixelsAcross || nWantHeight != pWinInfo->VidMode.nPixelsDown ) )
+	{
+		DEVPRINTF( "fvid_CreateWindow(): the display cannot show %ux%u; using the desktop size %ux%u instead.\n",
+			(unsigned)pWinInfo->VidMode.nPixelsAcross, (unsigned)pWinInfo->VidMode.nPixelsDown,
+			(unsigned)nWantWidth, (unsigned)nWantHeight );
 	}
 	if( bHaveResolutionMatch &&
 		( ( pCurVidModeInfo->VidMode.nFlags & FVID_MODEFLAG_WINDOWED ) != 0 ) != bWantWindowed )
@@ -1759,6 +1783,8 @@ static void _Enumerate( void )
 		pAdapterInfo = &_pAdapterArray[_nAdapterArrayCount];
 
 		pAdapterInfo->nD3DAdapterIndex = nD3DAdapterIndex;
+		pAdapterInfo->nDesktopWidth = 0;
+		pAdapterInfo->nDesktopHeight = 0;
 		pAdapterInfo->VidDev.nFlags = 0;
 		pAdapterInfo->VidDev.nOrdinal = 0;
 		pAdapterInfo->VidDev.nRenderer = (u8)_nRenderer;
@@ -1775,6 +1801,10 @@ static void _Enumerate( void )
 			// Trouble obtaining the current display mode. Skip this adapter...
 			continue;
 		}
+		pAdapterInfo->nDesktopWidth = OrigDisplayMode.Width;
+		pAdapterInfo->nDesktopHeight = OrigDisplayMode.Height;
+		DEVPRINTF( "fvid: adapter %u desktop %ux%u.\n", (unsigned)nD3DAdapterIndex,
+			(unsigned)OrigDisplayMode.Width, (unsigned)OrigDisplayMode.Height );
 #else
 		fang_MemZero( &OrigDisplayMode, sizeof(OrigDisplayMode) );
 		nValidWindowResCount = 0;
@@ -1853,7 +1883,8 @@ static void _Enumerate( void )
 			else 
 			{
 				FASSERT( !FANG_PLATFORM_XB );
-				nD3DMaxModes = nValidWindowResCount;
+				// One more windowed entry than the table: the desktop size, which the table never has.
+				nD3DMaxModes = nValidWindowResCount + 1;
 			}
 
 			for( nD3DModeIndex=0; nD3DModeIndex<nD3DMaxModes; nD3DModeIndex++ ) 
@@ -1879,6 +1910,14 @@ static void _Enumerate( void )
 				else 
 				{
 					FASSERT( !FANG_PLATFORM_XB );
+
+					if( nD3DModeIndex == nValidWindowResCount )
+					{
+						DisplayMode.Width  = OrigDisplayMode.Width;
+						DisplayMode.Height = OrigDisplayMode.Height;
+						DisplayMode.Format = OrigDisplayMode.Format;
+						DisplayMode.RefreshRate = 1;	// Note: we cheat and use RefreshRate as bWindowed
+					}
 
 					j = 0;
 					for( i=0; i<nWindowResTableCount; i++ ) 

@@ -133,7 +133,8 @@ class Game:
         shutil.copy2(binary, self.stage / binary.name)
         os.symlink((ROOT / "assets").resolve(), self.stage / "assets")
         # No [Paths] Level key: the check must take the route of a player.
-        (self.stage / "ma_win.ini").write_text("[Video]\nWidth=1280\nHeight=960\nColorBits=32\nFullscreen=0\n" + video)
+        width, height = (int(n) for n in os.environ.get("MA_CHECK_SIZE", "1280x960").lower().split("x"))
+        (self.stage / "ma_win.ini").write_text(f"[Video]\nWidth={width}\nHeight={height}\nColorBits=32\nFullscreen=0\n" + video)
         self.log = self.stage / "game.log"
         self.log.write_text("")
         full = {k: v for k, v in os.environ.items() if k not in SCRUBBED}

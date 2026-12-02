@@ -802,15 +802,30 @@ static const _ModeEntry_t _aModes[] = {
 };
 static const u32 _cModes = sizeof(_aModes) / sizeof(_aModes[0]);
 
-// Returns the index of the stored mode, or -1.
+// The resolution list of the launch dialog: the modes above, the desktop size and the size in ma_win.ini. The ini
+// size is in the list so that the dialog keeps a size the list above does not have.
+static _ModeEntry_t _aDialogModes[_cModes + 2];
+static u32 _cDialogModes;
+
+// Returns the index of the mode in the dialog list, or -1.
 static s32 _FindMode( u32 nWidth, u32 nHeight )
 {
-	for( u32 i = 0; i < _cModes; i++ ) {
-		if( _aModes[i].nWidth == nWidth && _aModes[i].nHeight == nHeight ) {
+	for( u32 i = 0; i < _cDialogModes; i++ ) {
+		if( _aDialogModes[i].nWidth == nWidth && _aDialogModes[i].nHeight == nHeight ) {
 			return (s32)i;
 		}
 	}
 	return -1;
+}
+
+static void _AddDialogMode( u32 nWidth, u32 nHeight )
+{
+	if( nWidth == 0 || nHeight == 0 || _FindMode( nWidth, nHeight ) >= 0 || _cDialogModes >= _cModes + 2 ) {
+		return;
+	}
+	_aDialogModes[_cDialogModes].nWidth = nWidth;
+	_aDialogModes[_cDialogModes].nHeight = nHeight;
+	_cDialogModes++;
 }
 
 // ---------------------------------------------------------------------------
@@ -888,9 +903,9 @@ static void _ReadControls( HWND hwndDlg )
 	HWND hwndWidth = GetDlgItem( hwndDlg, _ID_WIDTH );
 	if( hwndWidth ) {
 		const LRESULT nSel = SendMessage( hwndWidth, CB_GETCURSEL, 0, 0 );
-		if( nSel != CB_ERR && (u32)nSel < _cModes ) {
-			_nScreenWidth  = _aModes[nSel].nWidth;
-			_nScreenHeight = _aModes[nSel].nHeight;
+		if( nSel != CB_ERR && (u32)nSel < _cDialogModes ) {
+			_nScreenWidth  = _aDialogModes[nSel].nWidth;
+			_nScreenHeight = _aDialogModes[nSel].nHeight;
 		}
 	}
 
@@ -1155,9 +1170,19 @@ static void _AddCombo( HWND hwndDlg, int nID, int nX, int nY, int nW )
 		nX, nY, nW, 200, hwndDlg, (HMENU)(INT_PTR)nID, _hInstance, NULL );
 	if( hwnd ) {
 		SetWindowPos( hwnd, HWND_TOP, nX, nY, nW, 24, SWP_NOZORDER | SWP_NOACTIVATE );
+		const u32 nDesktopWidth = (u32)GetSystemMetrics( SM_CXSCREEN );
+		const u32 nDesktopHeight = (u32)GetSystemMetrics( SM_CYSCREEN );
+		_cDialogModes = 0;
 		for( u32 i = 0; i < _cModes; i++ ) {
-			char szText[32];
-			snprintf( szText, sizeof(szText), "%u x %u", _aModes[i].nWidth, _aModes[i].nHeight );
+			_AddDialogMode( _aModes[i].nWidth, _aModes[i].nHeight );
+		}
+		_AddDialogMode( nDesktopWidth, nDesktopHeight );
+		_AddDialogMode( _nScreenWidth, _nScreenHeight );
+		for( u32 i = 0; i < _cDialogModes; i++ ) {
+			char szText[48];
+			const BOOL bDesktop = ( _aDialogModes[i].nWidth == nDesktopWidth && _aDialogModes[i].nHeight == nDesktopHeight );
+			snprintf( szText, sizeof(szText), "%u x %u%s", _aDialogModes[i].nWidth, _aDialogModes[i].nHeight,
+				bDesktop ? " (desktop)" : "" );
 			SendMessage( hwnd, CB_ADDSTRING, 0, (LPARAM)szText );
 		}
 		const s32 nMode = _FindMode( _nScreenWidth, _nScreenHeight );
