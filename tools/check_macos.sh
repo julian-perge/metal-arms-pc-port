@@ -17,9 +17,10 @@
 #
 # Evidence goes to $MA_EVIDENCE_DIR, or build/evidence when that is unset. Each mode prints
 # PASS or FAIL lines and exits 0 only when every criterion of the mode passed. The checks
-# play no sound (MA_MUTE=1).
+# play no sound (MA_MUTE=1). The modes title, level and pad test the binary that is there:
+# run the build mode first after a source change.
 set -uo pipefail
-SELF="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+SELF="$(cd "$(dirname "$0")" >/dev/null && pwd)/$(basename "$0")"
 cd "$(dirname "$0")/.."
 
 MODE="${1:-all}"
@@ -33,7 +34,7 @@ pass() { echo "PASS: $*"; }
 need_macos() {
     [ "$(uname -s)" = "Darwin" ] || fail "host is $(uname -s), this check is for macOS"
     [ "$(uname -m)" = "arm64" ] || fail "host is $(uname -m), this check is for Apple Silicon"
-    # Under Rosetta uname still says arm64 only for native shells, so ask the kernel as well.
+    # A process that Rosetta translates has this kernel value set to 1.
     [ "$(sysctl -n sysctl.proc_translated 2>/dev/null || echo 0)" = "0" ] || fail "this shell runs under Rosetta"
 }
 

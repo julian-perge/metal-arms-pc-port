@@ -7,7 +7,7 @@
 # `file` reports a PE32 executable for Intel 80386. It proves compile and link only: the exe
 # is not run.
 #
-# MA_TOOLS names the folder that holds bin/i686-w64-mingw32-gcc. When it is unset, the script
+# MA_TOOLS names the folder that holds bin/i686-w64-mingw32-gcc and g++. When it is unset, the script
 # uses the Homebrew mingw-w64 (`brew install mingw-w64`).
 set -uo pipefail
 cd "$(dirname "$0")/.."
@@ -34,7 +34,7 @@ command -v ninja >/dev/null 2>&1 && GEN=(-G Ninja)
 run() { env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS MA_TOOLS="$TOOLS" "$@"; }
 
 echo "--- configure (log: $BUILD/configure.log) ---"
-run cmake -S . -B "$BUILD" "${GEN[@]}" -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-mingw-i686.cmake -DMA_WINGC=ON > "$BUILD/configure.log" 2>&1
+run cmake -S . -B "$BUILD" ${GEN[@]+"${GEN[@]}"} -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-mingw-i686.cmake -DMA_WINGC=ON > "$BUILD/configure.log" 2>&1
 rc=$?
 tail -n 4 "$BUILD/configure.log"
 [ "$rc" -eq 0 ] || fail "cmake configure exited $rc"
@@ -52,7 +52,8 @@ EXE="$BUILD/ma_win.exe"
 [ -f "$EXE" ] || fail "no $EXE after the build"
 kind="$(file -b "$EXE")"
 case "$kind" in
-    PE32\ executable*Intel\ 80386*) pass "$EXE: $kind" ;;
+    # Newer releases of `file` print "Intel i386" for the same machine type.
+    PE32\ executable*Intel\ 80386*|PE32\ executable*Intel\ i386*) pass "$EXE: $kind" ;;
     *) fail "$EXE is not a PE32 executable for Intel 80386: $kind" ;;
 esac
 pass "Windows build compiles and links (not run)"

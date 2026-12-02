@@ -14,6 +14,21 @@ pad    Reaches the level the same way, then holds the left stick of an SDL virtu
 
 The driver needs no screen recording permission and sends no synthetic key events: the game
 writes its own frames (MA_CAPTURE_DIR, MA_CAPTURE_EVERY) and its own log (MA_LOG).
+
+What the game must do for this driver, in every build configuration:
+- MA_LOG=<file>: append its log lines to the file, with the dev print "LOAD MARKER - END OF
+  LOADING '<world>'" of App/ma/game.cpp among them, and flush after each line.
+- "[ma] screen: title" or "[ma] screen: main menu" when that screen is first drawn.
+- MA_CAPTURE_DIR and MA_CAPTURE_EVERY=<n>: write every nth frame into the folder, close the
+  file, and then log "[ma] capture frame=<n> draws=<n> tris=<n> file=<name>".
+- MA_PAD_SCRIPT=<file>: read "<seq> <token>" and press the token once for each new seq.
+- MA_VIRTUAL_PAD=<file>: attach an SDL virtual gamepad named "Metal Arms virtual pad", log
+  "[ma] input: virtual pad attached", set its state from "seq=<n> lx= ly= buttons=" and log
+  "[ma] input: virtual pad seq=<n> ..." when SDL delivered that state to the game.
+- "[ma] input: gamepad opened: <name>" for each gamepad that it opens through SDL.
+- MA_POS_TRACE=1: log "[ma] pos frame=<n> x= y= z=" with the world position of Glitch.
+- "[ma] direct level load" when a level is loaded without the menus.
+- Ignore a pad file that it cannot parse. MA_MUTE=1: open no sound device.
 """
 import argparse
 import math
@@ -42,33 +57,44 @@ MOVE_MIN_FEET = 5.0  # Glitch must travel at least this far while the stick is h
 STILL_MAX_FEET = 0.5  # and at most this far with no input
 
 LOAD_END_RE = re.compile(r"LOAD MARKER - END OF LOADING '([^']*)'")
-SCREEN_RE = re.compile(r"^\[ma\] screen: (title|main menu)", re.M)
-CAPTURE_RE = re.compile(r"^\[ma\] capture frame=(\d+) draws=(\d+) tris=(\d+) file=(\S+)", re.M)
-POS_RE = re.compile(r"^\[ma\] pos frame=(\d+) x=(-?[\d.]+) y=(-?[\d.]+) z=(-?[\d.]+)", re.M)
+SCREEN_RE = re.compile(r"^\[ma\] screen: (title|main menu)\s*$", re.M)
+CAPTURE_RE = re.compile(r"^\[ma\] capture frame=(\d+) draws=(\d+) tris=(\d+) file=(\S+)\s*$", re.M)
+POS_RE = re.compile(r"^\[ma\] pos frame=(\d+) x=(-?[\d.]+) y=(-?[\d.]+) z=(-?[\d.]+)\s*$", re.M)
 PAD_OPEN_RE = re.compile(r"^\[ma\] input: gamepad opened: (.*)$", re.M)
 VPAD_NAME = "Metal Arms virtual pad"
-CRASH_RE = re.compile(r"^\[ma\] (crash|fatal)|FASSERT FAILED|gameloop_Start returned 0", re.M | re.I)
+# The crash logger of the port writes "[ma] *** CRASH ***", and a failed start writes "FAILED" lines.
+CRASH_RE = re.compile(r"\*\*\* CRASH \*\*\*|^\[ma\] (crash|fatal)|fang_Startup FAILED|_GameInit: FAILED"
+                      r"|gameloop_Start returned 0|FANG ASSERT", re.M | re.I)
 DIRECT_LOAD_RE = re.compile(r"^\[ma\] direct level load", re.M)
-# Switches from the caller's shell that would press buttons or change the route on their own.
-SCRUBBED = ("MA_PAD_SCRIPT", "MA_VIRTUAL_PAD", "MA_LEVEL", "MA_POS_TRACE", "MA_CAPTURE_DIR", "MA_CAPTURE_EVERY", "MA_LOG")
+# Switches from the caller's shell that would press buttons or change the route or the data on their own.
+SCRUBBED = ("MA_PAD_SCRIPT", "MA_VIRTUAL_PAD", "MA_LEVEL", "MA_POS_TRACE", "MA_CAPTURE_DIR", "MA_CAPTURE_EVERY", "MA_LOG",
+            "MA_PORT_MOD_ROOT")
+ROOT = Path(__file__).resolve().parent.parent
 
 
 def say(text):
     print(text, flush=True)
 
 
+def put(path, text):
+    """Replaces a file in one step, so that the game never reads a half-written one."""
+    tmp = Path(str(path) + ".tmp")
+    tmp.write_text(text)
+    os.replace(tmp, path)
+
+
 class Game:
     def __init__(self, binary, stage, env):
         self.stage = Path(stage).resolve()
-        allowed = (Path(__file__).resolve().parent.parent / "build" / "check").resolve()
+        allowed = (ROOT / "build" / "check").resolve()
         if self.stage == allowed or not self.stage.is_relative_to(allowed):
             raise SystemExit(f"refusing to wipe a stage folder that is not inside {allowed}: {self.stage}")
         if self.stage.exists():
             shutil.rmtree(self.stage)
         (self.stage / "cap").mkdir(parents=True)
-        binary = Path(binary).resolve()
+        binary = (ROOT / binary).resolve()
         shutil.copy2(binary, self.stage / binary.name)
-        os.symlink(Path("assets").resolve(), self.stage / "assets")
+        os.symlink((ROOT / "assets").resolve(), self.stage / "assets")
         # No [Paths] Level key: the check must take the route of a player.
         (self.stage / "ma_win.ini").write_text("[Video]\nWidth=1280\nHeight=960\nColorBits=32\nFullscreen=0\n")
         self.log = self.stage / "game.log"
@@ -90,7 +116,9 @@ class Game:
         self.out.close()
 
     def text(self):
-        return self.log.read_text(errors="replace")
+        """The log up to its last complete line: the game can be in the middle of a line."""
+        text = self.log.read_text(errors="replace")
+        return text[:text.rfind("\n") + 1]
 
     def alive(self):
         return self.proc.poll() is None and not CRASH_RE.search(self.text())
@@ -137,11 +165,11 @@ class ScriptPad:
     def __init__(self, path):
         self.path = Path(path)
         self.seq = 0
-        self.path.write_text("0 NONE\n")
+        put(self.path, "0 NONE\n")
 
     def press(self, token):
         self.seq += 1
-        self.path.write_text(f"{self.seq} {token}\n")
+        put(self.path, f"{self.seq} {token}\n")
 
 
 class VirtualPad:
@@ -150,18 +178,22 @@ class VirtualPad:
     def __init__(self, path):
         self.path = Path(path)
         self.seq = 0
-        self.path.write_text("seq=0 lx=0 ly=0 buttons=\n")
+        put(self.path, "seq=0 lx=0 ly=0 buttons=\n")
 
     def send(self, game, lx=0.0, ly=0.0, buttons=""):
         """Writes one state and waits until the game logs that SDL delivered it."""
         self.seq += 1
-        self.path.write_text(f"seq={self.seq} lx={lx} ly={ly} buttons={buttons}\n")
+        put(self.path, f"seq={self.seq} lx={lx} ly={ly} buttons={buttons}\n")
         want = f"[ma] input: virtual pad seq={self.seq} "
         return game.wait(lambda: want in game.text(), 5) is not None
 
 
 def frame_ok(src, png, min_lit, min_colours):
-    img = Image.open(src).convert("RGB")
+    try:
+        img = Image.open(src).convert("RGB")
+    except OSError as err:
+        say(f"  frame {src} cannot be read: {err}")
+        return False
     img.save(png)
     small = img.resize((160, 120))
     raw = small.tobytes()
@@ -178,6 +210,12 @@ def keep_log(game, evidence, name):
         shutil.copy2(game.log, Path(evidence) / name)
 
 
+def drop_old(evidence, names):
+    """Removes the evidence of an earlier run of the mode, so that a failed run leaves none behind."""
+    for name in names:
+        (Path(evidence) / name).unlink(missing_ok=True)
+
+
 def to_title(game, pad):
     """Skips the boot movies with START until the game reports the title screen or the main menu."""
     if not game.wait(lambda: SCREEN_RE.search(game.text()), 120, lambda: pad.press("START"), every=3.0):
@@ -191,9 +229,13 @@ def to_level(game, pad):
     if not to_title(game, pad):
         return None
     say("PASS: title screen or main menu reached")
+    if early := LOAD_END_RE.search(game.text()):
+        say(f"FAIL: a level was loaded before the title screen: {early.group(0)}")
+        return None
+    menu = SCREEN_RE.search(game.text()).end()
     # A new game: START leaves the title, then A accepts the default row of each menu.
     token = iter(["START"] + ["A"] * 1000)
-    m = game.wait(lambda: LOAD_END_RE.search(game.text()), 300, lambda: pad.press(next(token)), every=2.0)
+    m = game.wait(lambda: LOAD_END_RE.search(game.text(), menu), 300, lambda: pad.press(next(token)), every=2.0)
     if not m:
         say(f"FAIL: no level finished loading ({game.why_dead() if not game.alive() else 'timeout'})")
         return None
@@ -208,6 +250,7 @@ def to_level(game, pad):
 
 
 def title(args):
+    drop_old(args.evidence, ["title.png", "title.log"])
     pad = ScriptPad(Path(args.stage).resolve().parent / "title-pad.txt")
     game = Game(args.bin, args.stage, {"MA_PAD_SCRIPT": str(pad.path)})
     try:
@@ -232,6 +275,7 @@ def title(args):
 
 
 def level(args):
+    drop_old(args.evidence, ["level.png", "level.log"])
     pad = ScriptPad(Path(args.stage).resolve().parent / "level-pad.txt")
     game = Game(args.bin, args.stage, {"MA_PAD_SCRIPT": str(pad.path)})
     try:
@@ -267,7 +311,12 @@ def travel(game, seconds):
     return math.dist(before[-1][1:], after[-1][1:])
 
 
+def pad_opened(game):
+    return [o.strip() for o in PAD_OPEN_RE.findall(game.text())]
+
+
 def pad_run(args, name, hold_stick):
+    """One game run. Returns (feet moved with no input, feet moved in the measured 3 s), or None on a failure."""
     stage = Path(args.stage).resolve()
     script = ScriptPad(stage.parent / f"{name}-pad.txt")
     vpad = VirtualPad(stage.parent / f"{name}-virtual-pad.txt")
@@ -277,50 +326,56 @@ def pad_run(args, name, hold_stick):
         if not game.wait(lambda: "[ma] input: virtual pad attached" in game.text(), 30):
             say("FAIL: SDL attached no virtual gamepad")
             return None
-        opened = PAD_OPEN_RE.findall(game.text())
-        if VPAD_NAME not in [o.strip() for o in opened]:
-            say(f"FAIL: the game did not open the virtual gamepad through SDL (opened: {opened})")
-            return None
-        if others := [o for o in opened if o.strip() != VPAD_NAME]:
-            say(f"FAIL: another controller is connected ({others[0].strip()}), so the stick state can come from it")
+        # SDL reports the new device first, and the game opens it some frames later.
+        if not game.wait(lambda: VPAD_NAME in pad_opened(game), 10):
+            say(f"FAIL: the game did not open the virtual gamepad through SDL (opened: {pad_opened(game)})")
             return None
         if to_level(game, script) is None:
             return None
         script.press("NONE")
-        # Glitch must stand still before the measurement: an intro can still move him.
-        settled = game.wait(lambda: (d := travel(game, 2.0)) is not None and d <= STILL_MAX_FEET, 90,
-                            lambda: script.press("START"), every=6.0)
-        if not settled:
+        # Glitch must stand still before the measurement: the start of the level can still move him.
+        # Nothing is pressed here, because a button in the level can pause the game.
+        if not game.wait(lambda: (d := travel(game, 2.0)) is not None and d <= STILL_MAX_FEET, 120):
             say("FAIL: the position of Glitch did not settle (or the game logged no position)")
             return None
-        script.press("NONE")
-        time.sleep(1.0)
-        if hold_stick:
-            if not vpad.send(game, lx=0.0, ly=-1.0):
-                say("FAIL: the game logged no stick state from the virtual gamepad")
-                return None
+        still = travel(game, 3.0)
+        if still is None:
+            say("FAIL: the game logged no position of Glitch")
+            return None
+        if hold_stick and not vpad.send(game, lx=0.0, ly=-1.0):
+            say("FAIL: the game logged no stick state from the virtual gamepad")
+            return None
         dist = travel(game, 3.0)
         if hold_stick:
             vpad.send(game)
         if dist is None:
             say("FAIL: the game logged no position of Glitch")
             return None
-        say(f"  {name}: Glitch moved {dist:.2f} feet in 3 s ({'stick held forward' if hold_stick else 'no input'})")
-        return dist
+        if others := [o for o in pad_opened(game) if o != VPAD_NAME]:
+            say(f"FAIL: another controller is connected ({others[0]}), so the stick state can come from it")
+            return None
+        say(f"  {name}: Glitch moved {still:.2f} feet in 3 s with no input, then {dist:.2f} feet in 3 s "
+            f"({'stick held forward' if hold_stick else 'no input'})")
+        return still, dist
     finally:
         keep_log(game, args.evidence, f"pad-{name}.log")
 
 
 def pad(args):
-    still = pad_run(args, "still", hold_stick=False)
-    if still is None:
+    drop_old(args.evidence, ["pad-still.log", "pad-stick.log"])
+    quiet = pad_run(args, "still", hold_stick=False)
+    if quiet is None:
         return 1
+    if max(quiet) > STILL_MAX_FEET:
+        say(f"FAIL: Glitch moved {max(quiet):.2f} feet in a run with no input")
+        return 1
+    say(f"PASS: in a run with no input Glitch stays in place ({max(quiet):.2f} feet)")
+    run = pad_run(args, "stick", hold_stick=True)
+    if run is None:
+        return 1
+    still, moved = run
     if still > STILL_MAX_FEET:
-        say(f"FAIL: Glitch moved {still:.2f} feet with no input")
-        return 1
-    say(f"PASS: with no input Glitch stays in place ({still:.2f} feet)")
-    moved = pad_run(args, "stick", hold_stick=True)
-    if moved is None:
+        say(f"FAIL: Glitch moved {still:.2f} feet before the stick was held")
         return 1
     if moved < MOVE_MIN_FEET:
         say(f"FAIL: the stick moved Glitch only {moved:.2f} feet, expected at least {MOVE_MIN_FEET}")

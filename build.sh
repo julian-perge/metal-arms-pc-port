@@ -3,8 +3,8 @@
 #
 #   ./build.sh
 #
-# Needs Apple clang, cmake and ninja, and the Homebrew packages that README.md lists under
-# "Run it on macOS". The Windows build does not use this script: see tools/check_windows_build.sh.
+# Needs Apple clang, cmake and ninja. The Windows build does not use this script: see
+# tools/check_windows_build.sh.
 set -euo pipefail
 cd "$(dirname "$0")"
 
