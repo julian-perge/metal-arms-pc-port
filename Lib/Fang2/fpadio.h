@@ -208,6 +208,10 @@ extern void fpadio_ApplyAllForcefeedbacks( void );
 extern void fpadio_GetSamples( u32 *puValidSamples, FPadio_Sample_t ***ppapaoSamples ); // ptr to array of ( FPADIO_MAX_DEVICES * FPADIO_NUMBER_SAMPLES_PER_BUFFER ) samples.
 extern void fpadio_GetDeviceInfo( u32 uDeviceIndex, FPadio_DeviceInfo_t *poDeviceInfo ); // Provide a pointer to an FPadio_DeviceInfo_t.
 
+// The check hook MA_VIRTUAL_PAD can move the mouse of player 0: "mx=<pixels>" adds that many pixels to the right in
+// each frame. CPlayer::Work adds it to the real mouse movement. It is 0 without the hook.
+extern f32 fpadio_GetVirtualMouseDX( void );
+
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
 #endif // _FPADIO_H_

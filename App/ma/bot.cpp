@@ -2327,6 +2327,8 @@ void CBot::_ClearDataMembers( void ) {
 	m_fUnitTorsoTwistBlend = 0.0f;
 	m_fUnitReloadSingleBlend = 0.0f;
 	m_fLegsYaw_MS = 0.0f;
+	m_fMouseTurnThisFrame = 0.0f;
+	m_fMouseTurnAnim = 0.0f;
 
 	m_pCableHook = NULL;
 	m_pCablePrev = NULL;
@@ -3374,24 +3376,43 @@ void CBot::HandleYawMovement( void ) {
 		ChangeMountYaw( m_fMountYaw_WS + fMouseYawRad );
 	}
 
+	// HandleGroundAnimations moves the feet from m_fControls_RotateCW, and a mouse turn leaves that at zero.
+	// So the mouse turn is also kept as the stick value that turns the bot at the same rate. It inverts the
+	// cubic stick curve above and stops at a full stick, without the overdrive.
+	m_fMouseTurnThisFrame = 0.0f;
+	if( 0.0f != fMouseYawRad && FLoop_fPreviousLoopSecs > 0.0f && m_pBotInfo_MountAim->fMountYawBaseRevsPerSec > 0.0f ) {
+		f32 fRevsPerSec = fmath_Div( FMATH_FABS( fMouseYawRad ), FLoop_fPreviousLoopSecs * FMATH_2PI );
+
+		m_fMouseTurnThisFrame = cbrtf( fmath_Div( fRevsPerSec * m_pBotInfo_MountAim->fMountYawUnitIntoControlOverdriveThresh, m_pBotInfo_MountAim->fMountYawBaseRevsPerSec ) );
+		FMATH_CLAMPMAX( m_fMouseTurnThisFrame, 1.0f );
+		if( fMouseYawRad < 0.0f ) {
+			m_fMouseTurnThisFrame = -m_fMouseTurnThisFrame;
+		}
+	}
+
 	// pgm added this code so that bots torso will counter
 	// rotate as his mount yaw is changed.
 	// check HandleHipsAnimation to see the second half 
 	// of this code
-	if( fAbsControlsRotateCW > 0.0f && (m_pBotInfo_Walk != NULL) ) {
+	// The PC port adds the mouse turn, so that the legs also stay planted until the hip slack is used up.
+	f32 fLegsDelta = fMouseYawRad;
+	if( fAbsControlsRotateCW > 0.0f ) {
+		fLegsDelta += fDelta;
+	}
+	if( 0.0f != fLegsDelta && (m_pBotInfo_Walk != NULL) ) {
 		if( !(m_nBotFlags & BOTFLAG_HIPSLACK_OVERRIDE) ) {
 			if( IsReverseFacingForward() ) {
 				if( m_fSpeedAlongSurface_WS == 0.0f) {
 					if ((FMATH_FABS(m_fLegsYaw_MS) < m_pBotInfo_Walk->fHipYawSlackWhileStoppedThreshold) ||
-						(FMATH_FABS(m_fLegsYaw_MS - fDelta) < m_pBotInfo_Walk->fHipYawSlackWhileStoppedThreshold) ) {
-						m_fLegsYaw_MS -= fDelta;
+						(FMATH_FABS(m_fLegsYaw_MS - fLegsDelta) < m_pBotInfo_Walk->fHipYawSlackWhileStoppedThreshold) ) {
+						m_fLegsYaw_MS -= fLegsDelta;
 					}
 				}
 			} else {
 				if( FMATH_DEG2RAD( 180.0f ) - FMATH_FABS( m_fLegsYaw_MS ) < m_pBotInfo_Walk->fHipYawSlackWhileStoppedThreshold ||
-					FMATH_DEG2RAD( 180.0f ) - FMATH_FABS( m_fLegsYaw_MS -fDelta) < m_pBotInfo_Walk->fHipYawSlackWhileStoppedThreshold )
+					FMATH_DEG2RAD( 180.0f ) - FMATH_FABS( m_fLegsYaw_MS -fLegsDelta) < m_pBotInfo_Walk->fHipYawSlackWhileStoppedThreshold )
 				{
-					m_fLegsYaw_MS -= fDelta;
+					m_fLegsYaw_MS -= fLegsDelta;
 				}
 			}
 		}
@@ -5836,6 +5857,15 @@ void CBot::HandleGroundAnimations( void ) {
 	f32 fLastUnitRunBlend	= m_fUnitRunBlend;
 	f32 fLastUnitWalkBlend	= m_fUnitWalkBlend;
 
+	// A mouse turn reaches the feet through m_fMouseTurnAnim, which HandleYawMovement fills. It is smoothed
+	// because a frame can have no mouse movement while the mouse still turns.
+	m_fMouseTurnAnim += ( m_fMouseTurnThisFrame - m_fMouseTurnAnim ) * FMATH_MIN( 1.0f, FLoop_fPreviousLoopSecs * 12.0f );
+	m_fMouseTurnThisFrame = 0.0f;
+	if( FMATH_FABS( m_fMouseTurnAnim ) < 0.02f ) {
+		m_fMouseTurnAnim = 0.0f;
+	}
+	const f32 fRotateCW = ( 0.0f != m_fControls_RotateCW ) ? m_fControls_RotateCW : m_fMouseTurnAnim;
+
 	FMATH_CLEARBITMASK( m_nBotFlags, BOTFLAG_SNEAKING );
 
 	if( m_nTractionMode == TRACTIONMODE_NORMAL ) {
@@ -5872,7 +5902,7 @@ void CBot::HandleGroundAnimations( void ) {
 				m_fUnitRunBlend = 0.0f;
 
 				//ME:  not sure about this, but changing it so that feet get reset.  Was m_fNormSpeedAlongSurface_WS==0.0f
-				if( m_fNormSpeedAlongSurface_WS < m_pBotInfo_Walk->fMinWalkNormVelocity && m_fControls_RotateCW==0.0f && m_fUnitSneakBlend==0.0f && m_fUnitWalkBlend==0.0f ) {
+				if( m_fNormSpeedAlongSurface_WS < m_pBotInfo_Walk->fMinWalkNormVelocity && fRotateCW==0.0f && m_fUnitSneakBlend==0.0f && m_fUnitWalkBlend==0.0f ) {
 					// We're not moving and the player is not rotating...
 					// Reset anim start point so feet look correct when
 					// bot begins walking again.
@@ -5883,7 +5913,7 @@ void CBot::HandleGroundAnimations( void ) {
 					// The player is rotating to face camera, increase walk blend towards full
 					m_fUnitWalkBlend += m_pBotInfo_Walk->fIdleToWalkDeltaSpeed * FLoop_fPreviousLoopSecs;
 					FMATH_CLAMPMAX( m_fUnitWalkBlend, 1.0f );
-				} else if( (m_fXlatStickNormMag==0.0f && m_fControls_RotateCW==0.0f) ) {
+				} else if( (m_fXlatStickNormMag==0.0f && fRotateCW==0.0f) ) {
 					// The player is not moving nor rotating, reduce walk blend towards zero
 					m_fUnitWalkBlend -= m_pBotInfo_Walk->fIdleToWalkDeltaSpeed * FLoop_fPreviousLoopSecs;
 					FMATH_CLAMPMIN( m_fUnitWalkBlend, 0.0f );
@@ -5925,7 +5955,7 @@ void CBot::HandleGroundAnimations( void ) {
 		}
 	} else {
 		// Low-traction, slipping and sliding...
-		if( m_nTractionMode==TRACTIONMODE_LOW_TRACTION && m_fXlatStickNormMag==0.0f && m_fControls_RotateCW==0.0f ) {
+		if( m_nTractionMode==TRACTIONMODE_LOW_TRACTION && m_fXlatStickNormMag==0.0f && fRotateCW==0.0f ) {
 			m_fUnitWalkBlend -= m_pBotInfo_Walk->fIdleToWalkDeltaSpeed * FLoop_fPreviousLoopSecs;
 			FMATH_CLAMPMIN( m_fUnitWalkBlend, 0.0f );
 		} else {
@@ -5936,7 +5966,7 @@ void CBot::HandleGroundAnimations( void ) {
 		m_fUnitSneakBlend -= m_pBotInfo_Walk->fIdleToSneakDeltaSpeed * FLoop_fPreviousLoopSecs;
 		FMATH_CLAMPMIN( m_fUnitSneakBlend, 0.0f );
 
-		if( m_nTractionMode==TRACTIONMODE_SLIP || m_nTractionMode==TRACTIONMODE_LOW_TRACTION && (m_fXlatStickNormMag!=0.0f || m_fControls_RotateCW!=0.0f) ) {
+		if( m_nTractionMode==TRACTIONMODE_SLIP || m_nTractionMode==TRACTIONMODE_LOW_TRACTION && (m_fXlatStickNormMag!=0.0f || fRotateCW!=0.0f) ) {
 			m_fUnitRunBlend += m_pBotInfo_Walk->fIdleToSneakDeltaSpeed * FLoop_fPreviousLoopSecs;
 			FMATH_CLAMPMAX( m_fUnitRunBlend, 1.0f );
 		} else {
@@ -6204,18 +6234,18 @@ void CBot::HandleGroundAnimations( void ) {
 				}
 			} else {
 				// bot is not moving
-				if( m_fControls_RotateCW < 0.0f ) {	
+				if( fRotateCW < 0.0f ) {	
 					// bot turning left
 					fWalkUnitDelta =  m_pBotInfo_Walk->fDeltaFeetAnimPerRadian
-									* FMATH_FPOT( -m_fControls_RotateCW,
+									* FMATH_FPOT( -fRotateCW,
 								 				m_pBotInfo_Walk->fDeltaFeetAnimPerFootRun,
 								 				m_pBotInfo_Walk->fDeltaFeetAnimPerFootWalk
 												);
 
-				} else if( m_fControls_RotateCW > 0.0f ) {	
+				} else if( fRotateCW > 0.0f ) {	
 					// bot turning right
 					fWalkUnitDelta = m_pBotInfo_Walk->fDeltaFeetAnimPerRadian
-										* FMATH_FPOT( m_fControls_RotateCW,
+										* FMATH_FPOT( fRotateCW,
 													m_pBotInfo_Walk->fDeltaFeetAnimPerFootRun,
 													m_pBotInfo_Walk->fDeltaFeetAnimPerFootWalk
 													);
@@ -6223,7 +6253,7 @@ void CBot::HandleGroundAnimations( void ) {
 				} else if( IsReverseTransition() ) {
 					// bot turning to face camera
 					fWalkUnitDelta = m_pBotInfo_Walk->fDeltaFeetAnimPerRadian
-										* FMATH_FPOT( m_fControls_RotateCW,
+										* FMATH_FPOT( fRotateCW,
 													m_pBotInfo_Walk->fDeltaFeetAnimPerFootRun,
 													m_pBotInfo_Walk->fDeltaFeetAnimPerFootWalk
 													);
@@ -6264,7 +6294,7 @@ void CBot::HandleGroundAnimations( void ) {
 				}*/
 				
 				// NKM - Made this change so that when on a slippery surface your feet move as if you were running at full speed
-				if( m_fControls_RotateCW < 0.0f ||  m_fControls_RotateCW > 0.0f ) {
+				if( fRotateCW < 0.0f ||  fRotateCW > 0.0f ) {
 					fWalkUnitDelta += m_pBotInfo_Walk->fDeltaFeetAnimPerRadian
 						* FMATH_FPOT( m_fUnitRunBlend,
 								m_pBotInfo_Walk->fDeltaFeetAnimPerFootWalk,

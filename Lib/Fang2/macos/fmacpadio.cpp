@@ -92,6 +92,7 @@ static Sint16 _anVirtualAxes[ 4 ];
 static u32 _uVirtualButtons;
 static f32 _afVirtualSticks[ 4 ];
 static char _szVirtualButtons[ 128 ];
+static f32 _fVirtualMouseDX;
 
 static const _VirtualButton_t _aoVirtualButtons[] = {
 	{ "A",     SDL_GAMEPAD_BUTTON_SOUTH },
@@ -606,6 +607,7 @@ static void _VirtualPadApply( void )
 	char szLine[ 256 ], szButtons[ sizeof( _szVirtualButtons ) ];
 	char *pszField, *pszName;
 	f32 afSticks[ 4 ] = { 0.0f, 0.0f, 0.0f, 0.0f };
+	f32 fMouseDX = 0.0f;
 	int nSeq = 0;
 	BOOL bHaveSeq = FALSE;
 	u32 uButtons = 0, uIndex;
@@ -629,6 +631,8 @@ static void _VirtualPadApply( void )
 			afSticks[ 2 ] = (f32)atof( pszField + 3 );
 		} else if( !strncmp( pszField, "ry=", 3 ) ) {
 			afSticks[ 3 ] = (f32)atof( pszField + 3 );
+		} else if( !strncmp( pszField, "mx=", 3 ) ) {
+			fMouseDX = (f32)atof( pszField + 3 );
 		} else if( !strncmp( pszField, "buttons=", 8 ) ) {
 			strncpy( szButtons, pszField + 8, sizeof( szButtons ) - 1 );
 			szButtons[ sizeof( szButtons ) - 1 ] = 0;
@@ -671,6 +675,7 @@ static void _VirtualPadApply( void )
 	}
 
 	_uVirtualButtons       = uButtons;
+	_fVirtualMouseDX       = fMouseDX;
 	_nVirtualSeq           = nSeq;
 	_bVirtualReportPending = TRUE;
 }
@@ -706,8 +711,15 @@ static void _VirtualPadReport( void )
 
 	_bVirtualReportPending = FALSE;
 
-	DEVPRINTF( "[ma] input: virtual pad seq=%d lx=%.3f ly=%.3f rx=%.3f ry=%.3f buttons=%s\n", _nVirtualSeq,
-		_afVirtualSticks[ 0 ], _afVirtualSticks[ 1 ], _afVirtualSticks[ 2 ], _afVirtualSticks[ 3 ], _szVirtualButtons );
+	DEVPRINTF( "[ma] input: virtual pad seq=%d lx=%.3f ly=%.3f rx=%.3f ry=%.3f mx=%.1f buttons=%s\n", _nVirtualSeq,
+		_afVirtualSticks[ 0 ], _afVirtualSticks[ 1 ], _afVirtualSticks[ 2 ], _afVirtualSticks[ 3 ], _fVirtualMouseDX, _szVirtualButtons );
+}
+
+// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+
+f32 fpadio_GetVirtualMouseDX( void )
+{
+	return _fVirtualMouseDX;
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -798,6 +810,7 @@ FPadio_Error_e fpadio_Install( const FPadio_Init_t *poInit /* = NULL */ )
 	}
 
 	_pszVirtualPath        = getenv( "MA_VIRTUAL_PAD" );
+	_fVirtualMouseDX       = 0.0f;
 	_nVirtualID            = 0;
 	_nVirtualSeq           = -1;
 	_bVirtualReportPending = FALSE;
