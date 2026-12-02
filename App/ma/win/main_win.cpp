@@ -135,8 +135,7 @@ static void _LogFileBuildPath( char *pszOut, int nOutLen )
 {
 	if( !pszOut || nOutLen <= 0 ) return;
 	pszOut[0] = '\0';
-#if defined(__APPLE__)
-	// The macOS checks name the log file with MA_LOG.
+	// MA_LOG names the log file. tools/check_macos.sh and test runs on Windows set it.
 	{
 		const char *pszEnv = getenv( "MA_LOG" );
 		if( pszEnv && pszEnv[0] ) {
@@ -145,7 +144,6 @@ static void _LogFileBuildPath( char *pszOut, int nOutLen )
 			return;
 		}
 	}
-#endif
 	char szExe[MAX_PATH] = "";
 	DWORD nLen = GetModuleFileName( NULL, szExe, MAX_PATH );
 	if ( nLen == 0 || nLen >= MAX_PATH || nLen + 1 > (DWORD)nOutLen ) return;
@@ -166,16 +164,14 @@ static void _LogFileBuildPath( char *pszOut, int nOutLen )
 // call: tick the box and the file opens for that session, untick and it closes.
 static void _ApplyLogFileState( void )
 {
-#if defined(__APPLE__)
-	// MA_LOG asks for the log file in retail mode too, because the macOS checks start the
-	// game in the play mode and read the engine's lines from that file.
+	// MA_LOG asks for the log file in retail mode too, because the checks start the game in
+	// the play mode and read the engine's lines from that file.
 	{
 		const char *pszEnv = getenv( "MA_LOG" );
 		if( pszEnv && pszEnv[0] ) {
 			_bLogFileEnabled = TRUE;
 		}
 	}
-#endif
 	if( _bLogFileEnabled && !_pLogFile ) {
 		char szLog[MAX_PATH];
 		_LogFileBuildPath( szLog, MAX_PATH );

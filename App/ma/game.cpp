@@ -728,9 +728,8 @@ BOOL game_Work( void ) {
 		return TRUE;
 	}
 
-#if defined(__APPLE__)
-	// tools/check_macos.sh pad reads the world position of Glitch from these lines. MA_POS_TRACE=1
-	// turns them on.
+	// MA_POS_TRACE=1 logs the world position of Glitch every sixth frame. tools/check_macos.sh pad
+	// reads these lines, and a test run on Windows can read them the same way.
 	{
 		static s32 _nPosTrace = -1;
 
@@ -743,7 +742,6 @@ BOOL game_Work( void ) {
 			DEVPRINTF( "[ma] pos frame=%u x=%.3f y=%.3f z=%.3f\n", FVid_nFrameCounter, pPos->x, pPos->y, pPos->z );
 		}
 	}
-#endif
 
 #if FANG_PLATFORM_WIN
 	CBot::m_bAllowPlayerDeath = gameloop_GetPlayerDeath();
