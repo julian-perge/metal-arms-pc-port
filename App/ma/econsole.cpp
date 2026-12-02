@@ -41,6 +41,7 @@
 #include "botglitch.h"
 #include "game.h"
 #include "Ai/AIBrainMan.h"
+#include "framerate60.h"
 
 #define _GIMME_CHIPS 0
 
@@ -1743,7 +1744,7 @@ void CEConsole::_UpdateLights( void ) {
 
 		// flicker monitor while chip is being inserted
 		if( m_nConsoleState == CONSOLE_STATE_CHIP_INSERTING || m_nConsoleState == CONSOLE_STATE_CHIP_FLYING ) {
-			if( fmath_RandomChance( 0.2f ) ) {
+			if( fmath_RandomChance( framerate60_Chance( 0.2f ) ) ) {
 				_SetMonitor( TRUE );
 				_SetMonitorStrip( TRUE );
 				m_fMonitorScroll += FLoop_fPreviousLoopSecs * _MONITOR_SCROLL_RATE;
@@ -1811,7 +1812,7 @@ void CEConsole::_UpdateLights( void ) {
 
 			if( m_nConsoleState == CONSOLE_STATE_ACTIVATING && m_fUnitActivateAnim < _SHIELD_UNIT_START ) {
 				// cause monitor to flicker to life during start of activation
-				if( fmath_RandomChance( fmath_Div( m_fUnitActivateAnim, _SHIELD_UNIT_START ) ) ) {
+				if( fmath_RandomChance( framerate60_Chance( fmath_Div( m_fUnitActivateAnim, _SHIELD_UNIT_START ) ) ) ) {
 					_SetMonitor( TRUE );
 					_SetMonitorStrip( TRUE );
 				} else {
