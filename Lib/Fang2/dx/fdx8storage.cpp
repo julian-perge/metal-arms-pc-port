@@ -51,6 +51,19 @@ static u64 _uDevicePollDelay, _uDevicePollTimeStamp;
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
+#if defined(__APPLE__)
+// The C library of macOS reads %ls as a string of 32-bit characters, so a log line prints a
+// narrow copy of a 16-bit string with %s.
+static const char *_fstorage_LogName( const WCHAR *pwszName )
+{
+	static char szName[ MAX_PATH * 3 ];
+	szName[ 0 ] = 0;
+	WideCharToMultiByte( CP_UTF8, 0, pwszName, -1, szName, sizeof( szName ), NULL, NULL );
+	szName[ sizeof( szName ) - 1 ] = 0;
+	return szName;
+}
+#endif
+
 // Profiles live next to the exe, not in the launch directory.
 static void _fstorage_ExeDir( u16 *pu16Out )
 {
@@ -117,11 +130,19 @@ static void _fstorage_MigrateProfiles( void )
 		u16 wszDst[ MAX_PATH ];
 		wsprintfW( (unsigned short *)wszSrc, L"%s%s", (unsigned short *)wszExeDir, fd.cFileName );
 		wsprintfW( (unsigned short *)wszDst, L"%s%s", (unsigned short *)wszSaveDir, fd.cFileName );
+#if defined(__APPLE__)
+		if( MoveFileW( (LPCWSTR)wszSrc, (LPCWSTR)wszDst ) ) {
+			DEVPRINTF( "[ FSTORAGE ] moved profile %s -> saves\\\n", _fstorage_LogName( fd.cFileName ) );
+		} else {
+			DEVPRINTF( "[ FSTORAGE ] could not move profile %s (error %lu)\n", _fstorage_LogName( fd.cFileName ), (unsigned long)GetLastError() );
+		}
+#else
 		if( MoveFileW( (LPCWSTR)wszSrc, (LPCWSTR)wszDst ) ) {
 			DEVPRINTF( "[ FSTORAGE ] moved profile %ls -> saves\\\n", fd.cFileName );
 		} else {
 			DEVPRINTF( "[ FSTORAGE ] could not move profile %ls (error %lu)\n", fd.cFileName, (unsigned long)GetLastError() );
 		}
+#endif
 	} while( FindNextFileW( hFind, &fd ) );
 
 	FindClose( hFind );
@@ -263,7 +284,11 @@ FStorage_Error_e fstorage_Install( const FStorage_Init_t *poInit /* = NULL */ )
 		u16 wszCwd[ MAX_PATH ];
 		if( _wgetcwd( (unsigned short *)wszCwd, MAX_PATH ) )
 		{
+#if defined(__APPLE__)
+			DEVPRINTF( "[ FSTORAGE ] cwd %s\n", _fstorage_LogName( (const WCHAR *)wszCwd ) );
+#else
 			DEVPRINTF( "[ FSTORAGE ] cwd %ls\n", wszCwd );
+#endif
 		}
 	}
 
@@ -517,7 +542,15 @@ FStorage_Error_e fstorage_DeleteProfile( FStorage_DeviceID_e oeID, const u16 *pw
 	u16 au16Buff1[ MAX_PATH ];
 	_fstorage_ProfilePath( au16Buff1, pwszName );
 
-#ifdef _UNICODE
+#if defined(__APPLE__)
+	// The narrow branch below cuts the converted name at the count of 16-bit characters. That
+	// loses the end of a name with a character outside ASCII, because the macOS file name is UTF-8.
+	if( ! DeleteFileW( (LPCWSTR)au16Buff1 ) )
+	{
+		DEVPRINTF( "[ FSTORAGE ] Error %u: DeleteFile() failed for device #%u !!!\n", __LINE__, 0 );
+		return FSTORAGE_ERROR;
+	}
+#elif defined(_UNICODE)
 	if( ! DeleteFile( (unsigned short *)au16Buff1 ) )
 	{
 		DEVPRINTF( "[ FSTORAGE ] Error %u: DeleteFile() failed for device #%u !!!\n", __LINE__, 0 );
