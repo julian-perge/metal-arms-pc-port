@@ -698,6 +698,24 @@ BOOL _BuildShadowMtx(Shadow_Buffer_Data_t *pData, u32 nIdx, u32 nType)
 
 	f32 fMag = pData->vViewDir.Mag();
 	pData->vViewDir.Unitize();
+
+	// A light inside the bounding sphere of its caster cannot be fitted with a shadow frustum that holds the
+	// whole caster. Within 0.58 radii of the centre the half angle below passes 90 degrees, and the receive
+	// projection in _LightPerspective (0.5 / tan) then mirrors, so every receiver reads the caster's own
+	// texels and the map shows as a black square that moves with the caster. RangerXT's fork reports such a
+	// square on a Loader, a bot that carries its own light. The light still lights the caster, and the other
+	// lights still shadow it. The check above only catches a light within 0.1 ft of the centre.
+	if (fMag < pData->pMesh->m_BoundSphere_MS.m_fRadius)
+	{
+		static u32 _nInsideReported = 0;
+		if (_nInsideReported < 8)
+		{
+			_nInsideReported++;
+			DEVPRINTF( "[ma] fshadow: a light (type %u) is %.2f ft from a caster of radius %.2f, inside its bounds, so it casts no shadow of that caster.\n",
+					   (u32)pData->pLight->m_nType, fMag, pData->pMesh->m_BoundSphere_MS.m_fRadius );
+		}
+		return FALSE;
+	}
 	
 	pData->vViewUp.Set(0, 1, 0);
 	if ( FMATH_FABS(pData->vViewDir.y) > 0.90f )
@@ -746,7 +764,9 @@ f32 fshadow_GetShadowMtx(CFLight *pLight, CFVec3 *pPos, CFVec3* pDir, CFVec3* pU
 	return 0;
 }
 
-Shadow_Buffer_Data_t *pShadowLights[50];
+#define _MAX_SHADOW_LIGHTS		50
+
+Shadow_Buffer_Data_t *pShadowLights[_MAX_SHADOW_LIGHTS];
 u32 nShadowLights;
 
 f32 _CheckRangeFromCurCamera(CFMeshInst *pMesh)
@@ -863,7 +883,7 @@ u32 fshadow_GetNumShadowPasses(FMesh_RenderLight_t *pRenderLights, u8 nRenderLig
 					for (i=0; i<_nShadowBufUsed; i++)
 					{
 						nBufIdx = _FindShadowBuffer(aShadowData[0].pLight, nMeshIdx);
-						if (nBufIdx > -1)
+						if (nBufIdx > -1 && nShadowLights < _MAX_SHADOW_LIGHTS)
 						{
 							nPasses++;
 							pShadowLights[nShadowLights++] = &aShadowData[nBufIdx];
@@ -877,7 +897,7 @@ u32 fshadow_GetNumShadowPasses(FMesh_RenderLight_t *pRenderLights, u8 nRenderLig
 					do
 					{
 						nBufIdx = _FindShadowBuffer(aShadowData[0].pLight, nMeshIdx);
-						if (nBufIdx > -1)
+						if (nBufIdx > -1 && nShadowLights < _MAX_SHADOW_LIGHTS)
 						{
 							nPasses++;
 							pShadowLights[nShadowLights++] = &aShadowData[nBufIdx];
@@ -896,7 +916,7 @@ u32 fshadow_GetNumShadowPasses(FMesh_RenderLight_t *pRenderLights, u8 nRenderLig
 				do
 				{
 					nBufIdx = _FindShadowBuffer_LOD(aShadowLOD[0].pLight, nMeshIdx);
-					if (nBufIdx > -1)
+					if (nBufIdx > -1 && nShadowLights < _MAX_SHADOW_LIGHTS)
 					{
 						nPasses++;
 						pShadowLights[nShadowLights++] = &aShadowLOD[nBufIdx];
@@ -933,7 +953,7 @@ u32 fshadow_GetNumShadowPasses(FMesh_RenderLight_t *pRenderLights, u8 nRenderLig
 						do
 						{
 							nBufIdx = _FindShadowBuffer(pVolume->pLight[i], nMeshIdx);
-							if (nBufIdx > -1 && (pVolume->pLight[i]->m_nType != FLIGHT_TYPE_DIR || bNoZero==FALSE))
+							if (nBufIdx > -1 && nShadowLights < _MAX_SHADOW_LIGHTS && (pVolume->pLight[i]->m_nType != FLIGHT_TYPE_DIR || bNoZero==FALSE))
 							{
 								nPasses++;
 								pShadowLights[nShadowLights++] = &aShadowData[nBufIdx];
@@ -956,7 +976,7 @@ u32 fshadow_GetNumShadowPasses(FMesh_RenderLight_t *pRenderLights, u8 nRenderLig
 				do
 				{
 					nBufIdx = _FindShadowBuffer(pRenderLights[i].pLight, nMeshIdx);
-					if (nBufIdx > -1 && (pRenderLights[i].pLight->m_nType != FLIGHT_TYPE_DIR || bNoZero==FALSE))
+					if (nBufIdx > -1 && nShadowLights < _MAX_SHADOW_LIGHTS && (pRenderLights[i].pLight->m_nType != FLIGHT_TYPE_DIR || bNoZero==FALSE))
 					{
 						nPasses++;
 						pShadowLights[nShadowLights++] = &aShadowData[nBufIdx];
