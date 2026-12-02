@@ -3880,6 +3880,11 @@ void _SetRenderStates()
 		ftex_SetTexAddress(1, TRUE, TRUE);
 		ftex_SetTexAddress(2, TRUE, TRUE);
 		ftex_SetTexAddress(3, TRUE, TRUE);
+		#if !FANG_PLATFORM_XB
+		// _HandleLightingPass flags the spot texture stages 0 and 2 as projected.
+		fdx8_SetTextureState_TEXTURETRANSFORMFLAGS( 0, D3DTTFF_DISABLE );
+		fdx8_SetTextureState_TEXTURETRANSFORMFLAGS( 2, D3DTTFF_DISABLE );
+		#endif
 	}
 
     if (FSh_bShadowRender)
@@ -4419,7 +4424,13 @@ FSTATIC void _HandleLightingPass( void )
 			//Spot texture and TexKill texture must be clamped to work correctly.
 			ftex_SetTexAddress(s, FALSE, FALSE);
 
+			#if FANG_PLATFORM_XB
 			fdx8_SetTextureState_TEXTURETRANSFORMFLAGS( s, D3DTTFF_DISABLE);
+			#else
+			// The spot vertex shaders put the distance along the light into w, as the shadow shaders do (see
+			// fshadow_SetupShadowPass), so the spot stage is flagged projected too.
+			fdx8_SetTextureState_TEXTURETRANSFORMFLAGS( s, D3DTTFF_COUNT4 | D3DTTFF_PROJECTED);
+			#endif
 			fdx8_SetTextureState_TEXTURETRANSFORMFLAGS( s+1, D3DTTFF_DISABLE);
 			ftex_SetTexAddress(s+1, FALSE, FALSE);
 
