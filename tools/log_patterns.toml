@@ -1,0 +1,16 @@
+# Pattern file for log_measure.py of the xbox-recomp-macos skill, which reads measurements from a game log:
+#   uv run log_measure.py <game.log> --patterns tools/log_patterns.toml [--measure NAME] [--json]
+# The lines come from the test switches in the README. Slide and jump are not here yet: they need a log
+# line that gives the frame of the pad release or the jump press.
+
+# MA_POS_TRACE=1: the frame rate from the frame counter and the time of each "[ma] pos" line.
+[fps]
+pattern = '^\[ma\] pos frame=(?P<frame>\d+) .* t=(?P<t>[\d.]+)'
+
+# MA_SOUND_PEAKS=1: the highest level of each source over the run. The stream group joins the source and the
+# sound name, for example "movie/xb_intro$.bik", "speech/<line>", "music/MA_Theme", "sfx3d/<wave>" and,
+# on macOS, "mix/all" for the output mix.
+[peaks]
+pattern = '^\[ma\] sound peak src=(?P<stream>\S+ name=\S+) dbfs=(?P<peak>-?[\d.]+) t=(?P<t>[\d.]+)'
+scale = "dbfs"
+floor_db = -60

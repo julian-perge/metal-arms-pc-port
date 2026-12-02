@@ -123,7 +123,7 @@ public:
 	_CListener m_InterfaceListener;
 
 	_CBuffer();
-	void Mix( float *pfOut, int nFrames );
+	f32 Mix( float *pfOut, int nFrames );
 	void Update3DGains( void );
 	FINLINE BOOL Is3D( void ) const { return ( ! m_bPrimary ) && ( m_uFlags & DSBCAPS_CTRL3D ); }
 	FINLINE f32 FetchSample( u32 uFrame, u32 uChannel ) const;
@@ -196,10 +196,87 @@ static f32 _VolumeToGain( LONG lHundredthsOfDecibel )
 }
 
 
+// MA_SOUND_PEAKS=1 logs the peak of the output mix once for each second of mixed sound, as
+// "[ma] sound peak src=mix name=all dbfs=<level> t=<seconds>", and the peak of the 3D buffers in it as src=mix3d.
+// With MA_MUTE=1 the clock thread mixes too, so the lines come without a sound device. fdx8audio.cpp and
+// bink_internal_abi.cpp log the single sounds. MA_SOUND_OUT=<file> writes the output mix to that file as raw
+// 32-bit float stereo samples at the mix rate, which the log gives once, so a test can measure the mix with
+// another tool and hear nothing.
+static int _nSoundPeaks = -1;
+static float _fMixPeak;
+static float _fMix3DPeak;
+static int _nMixPeakFrames;
+static FILE *_pSoundOut;
+static int _nSoundOutChecked;
+
+static double _SoundPeakTime( void )
+{
+	LARGE_INTEGER nNow, nFrequency;
+	QueryPerformanceCounter( &nNow );
+	QueryPerformanceFrequency( &nFrequency );
+	return (double)nNow.QuadPart / (double)nFrequency.QuadPart;
+}
+
+// The caller holds the mixer lock.
+static void _WriteSoundOut( const float *pfMix, int nFrames )
+{
+	if( ! _nSoundOutChecked )
+	{
+		const char *pszSoundOut = SDL_getenv( "MA_SOUND_OUT" );
+		_nSoundOutChecked = 1;
+		if( pszSoundOut && pszSoundOut[0] )
+		{
+			_pSoundOut = fopen( pszSoundOut, "wb" );
+			DEVPRINTF( "[ma] sound out: %s f32le stereo rate=%d%s\n", pszSoundOut, _nMixRate, _pSoundOut ? "" : " (cannot open)" );
+		}
+	}
+	if( _pSoundOut )
+	{
+		fwrite( pfMix, sizeof( float ) * 2, (size_t)nFrames, _pSoundOut );
+		fflush( _pSoundOut );
+	}
+}
+
+// The caller holds the mixer lock. f3DPeak is the highest level that a 3D buffer added to this part of the
+// mix, after its distance gain.
+static void _MeasureMixPeak( const float *pfMix, int nFrames, float f3DPeak )
+{
+	if( _nSoundPeaks < 0 )
+	{
+		const char *pszSoundPeaks = SDL_getenv( "MA_SOUND_PEAKS" );
+		_nSoundPeaks = ( pszSoundPeaks && pszSoundPeaks[0] == '1' ) ? 1 : 0;
+	}
+	if( ! _nSoundPeaks )
+	{
+		return;
+	}
+
+	if( f3DPeak > _fMix3DPeak )
+	{
+		_fMix3DPeak = f3DPeak;
+	}
+
+	// Each line covers exactly _nMixRate frames, so the lines match one-second windows of the MA_SOUND_OUT file.
+	for( int i = 0; i < nFrames; ++i )
+	{
+		_fMixPeak = FMATH_MAX( _fMixPeak, FMATH_MAX( fabsf( pfMix[ i * 2 ] ), fabsf( pfMix[ ( i * 2 ) + 1 ] ) ) );
+		if( ++_nMixPeakFrames >= _nMixRate )
+		{
+			double fTime = _SoundPeakTime();
+			DEVPRINTF( "[ma] sound peak src=mix name=all dbfs=%.1f t=%.3f\n", _fMixPeak > 0.0f ? 20.0f * log10f( _fMixPeak ) : -999.0f, fTime );
+			DEVPRINTF( "[ma] sound peak src=mix3d name=all dbfs=%.1f t=%.3f\n", _fMix3DPeak > 0.0f ? 20.0f * log10f( _fMix3DPeak ) : -999.0f, fTime );
+			_fMixPeak = 0.0f;
+			_fMix3DPeak = 0.0f;
+			_nMixPeakFrames = 0;
+		}
+	}
+}
+
 // The caller holds the mixer lock.
 static void _Mix( float *pfOut, int nFrames )
 {
 	_CBuffer *pBuffer;
+	float f3DPeak = 0.0f, fPeak;
 	int i;
 
 	memset( pfOut, 0, (size_t)nFrames * 2 * sizeof( float ) );
@@ -208,7 +285,11 @@ static void _Mix( float *pfOut, int nFrames )
 	{
 		if( pBuffer->m_bPlaying )
 		{
-			pBuffer->Mix( pfOut, nFrames );
+			fPeak = pBuffer->Mix( pfOut, nFrames );
+			if( pBuffer->Is3D() && ( fPeak > f3DPeak ) )
+			{
+				f3DPeak = fPeak;
+			}
 		}
 	}
 
@@ -223,6 +304,9 @@ static void _Mix( float *pfOut, int nFrames )
 			pfOut[ i ] = -1.0f;
 		}
 	}
+
+	_MeasureMixPeak( pfOut, nFrames, f3DPeak );
+	_WriteSoundOut( pfOut, nFrames );
 }
 
 
@@ -479,14 +563,15 @@ FINLINE f32 _CBuffer::FetchSample( u32 uFrame, u32 uChannel ) const
 
 
 // The caller holds the mixer lock.
-void _CBuffer::Mix( float *pfOut, int nFrames )
+// Returns the highest level that the buffer added to pfOut.
+f32 _CBuffer::Mix( float *pfOut, int nFrames )
 {
 	const f64 fStep = (f64)m_uFrequency / (f64)_nMixRate;
 	const f32 fGainLeft = m_fGainVolume * m_fGainPanLeft * m_fGain3DLeft;
 	const f32 fGainRight = m_fGainVolume * m_fGainPanRight * m_fGain3DRight;
 	const u32 uRightChannel = ( m_Format.nChannels > 1 ) ? 1 : 0;
 	u32 uFrame, uNextFrame;
-	f32 fFraction, fLeft, fRight;
+	f32 fFraction, fLeft, fRight, fPeak = 0.0f;
 	int i;
 
 	for( i = 0; i < nFrames; ++i )
@@ -511,6 +596,7 @@ void _CBuffer::Mix( float *pfOut, int nFrames )
 
 		pfOut[ i * 2 ] += fLeft * fGainLeft;
 		pfOut[ ( i * 2 ) + 1 ] += fRight * fGainRight;
+		fPeak = FMATH_MAX( fPeak, FMATH_MAX( fabsf( fLeft * fGainLeft ), fabsf( fRight * fGainRight ) ) );
 
 		m_fCursor += fStep;
 		if( m_fCursor >= (f64)m_uFrames )
@@ -519,11 +605,13 @@ void _CBuffer::Mix( float *pfOut, int nFrames )
 			{
 				m_fCursor = 0.0;
 				m_bPlaying = FALSE;
-				return;
+				return fPeak;
 			}
 			m_fCursor = fmod( m_fCursor, (f64)m_uFrames );
 		}
 	}
+
+	return fPeak;
 }
 
 

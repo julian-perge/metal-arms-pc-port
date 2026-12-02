@@ -26,7 +26,8 @@ What the game must do for this driver, in every build configuration:
   "[ma] input: virtual pad attached", set its state from "seq=<n> lx= ly= buttons=" and log
   "[ma] input: virtual pad seq=<n> ..." when SDL delivered that state to the game.
 - "[ma] input: gamepad opened: <name>" for each gamepad that it opens through SDL.
-- MA_POS_TRACE=1: log "[ma] pos frame=<n> x= y= z=" with the world position of Glitch.
+- MA_POS_TRACE=1: log "[ma] pos frame=<n> x= y= z= t=" with the world position of Glitch and the time in
+  seconds of the performance counter.
 - MA_GROUND_TRACE=1: log "[ma] ground frame=<n> dt= state= surf= trac= x= y= z=" for the bot of player 0
   each frame, with the frame time and the result of its ground probe.
 - MA_BOT_TRACE=1: log "[ma] bot frame=<n> t=<game seconds> name= x= y= z=" for each bot in the world,
@@ -37,6 +38,17 @@ What the game must do for this driver, in every build configuration:
 - MA_CUTSCENE_SKIP=1: let START skip a movie of a level on its first play. Without it a movie
   can be skipped only after it has played once, as in the retail game.
 - "[ma] pause screen: open" when the pause screen opens.
+- MA_SOUND_PEAKS=1: log "[ma] sound peak src= name= dbfs= t=" once a second for each source that
+  makes sound: src=movie, music and speech for the movie and the sound streams, sfx2d and sfx3d for the
+  loudest 2D and 3D effect (before the distance gain), and on macOS mix and mix3d for the output mix and
+  its 3D part (after the distance gain). t is in seconds of the performance counter.
+- MA_SOUND_OUT=<file> (macOS): write the output mix to <file> as raw 32-bit float stereo samples, and log
+  "[ma] sound out: <file> f32le stereo rate=<Hz>". With MA_MUTE=1 the file still gets the mix.
+- "[ma] stream end name= why= played= written= secs= wall= eof=" when a sound stream ends, with the
+  bytes that the stream played and wrote, the seconds that its play cursor advanced and the seconds since
+  its play started (wall includes paused time).
+- MA_LONG_FRAME=<frame>:<ms>: make that one frame longer by <ms> milliseconds and log
+  "[ma] long frame <frame>: <ms> ms".
 - Ignore a pad file that it cannot parse. MA_MUTE=1: open no sound device.
 """
 import argparse
@@ -81,7 +93,7 @@ STOPPED_FEET = 0.05  # Glitch has stopped when he stays this close to his last p
 # floor (0.025 + 0.001). In a frame shorter than this the pull does not reach the floor, the bot is in
 # the air, and the pull stays off until gravity brings him down again.
 PROBE_MIN_SECS = 0.0026
-POS_RE = re.compile(r"^\[ma\] pos frame=(\d+) x=(-?[\d.]+) y=(-?[\d.]+) z=(-?[\d.]+)\s*$", re.M)
+POS_RE = re.compile(r"^\[ma\] pos frame=(\d+) x=(-?[\d.]+) y=(-?[\d.]+) z=(-?[\d.]+)(?: t=[\d.]+)?\s*$", re.M)
 PAD_OPEN_RE = re.compile(r"^\[ma\] input: gamepad opened: (.*)$", re.M)
 VPAD_NAME = "Metal Arms virtual pad"
 # The crash logger of the port writes "[ma] *** CRASH ***", and a failed start writes "FAILED" lines.

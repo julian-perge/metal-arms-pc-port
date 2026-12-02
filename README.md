@@ -219,11 +219,15 @@ launch mode other than `play`.
 The checks use these environment switches: `MA_MUTE=1`, `MA_LOG=<file>`,
 `MA_CAPTURE_DIR=<folder>` with `MA_CAPTURE_EVERY=<frames>`,
 `MA_PAD_SCRIPT=<file>`, `MA_VIRTUAL_PAD=<file>`, `MA_POS_TRACE=1`,
-`MA_GROUND_TRACE=1`, `MA_BOT_TRACE=1` and `MA_CUTSCENE_SKIP=1`.
-`tools/macos_drive.py` describes each one.
+`MA_GROUND_TRACE=1`, `MA_BOT_TRACE=1`, `MA_CUTSCENE_SKIP=1`, `MA_SOUND_PEAKS=1`,
+`MA_SOUND_OUT=<file>` and `MA_LONG_FRAME=<frame>:<ms>`.
+`tools/macos_drive.py` describes each one. `tools/log_patterns.toml` maps the
+log lines of `MA_POS_TRACE` and `MA_SOUND_PEAKS` to the frame rate and the
+sound peaks, for the `log_measure.py` script.
 
-The Windows build reads the same switches except `MA_MUTE`, so a test run on
-Windows can drive the game and read its frames and its log in the same way.
+The Windows build reads the same switches except `MA_MUTE` and `MA_SOUND_OUT`,
+so a test run on Windows can drive the game and read its frames and its log in
+the same way. On Windows, `MA_SOUND_PEAKS` logs no line for the output mix.
 Two differences on Windows: `MA_VIRTUAL_PAD` adds no gamepad device, because
 the state in the file takes the place of the pad of port 0; and
 `MA_CAPTURE_DIR` writes no picture while MSAA is on, because a multisampled
