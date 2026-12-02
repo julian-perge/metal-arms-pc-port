@@ -202,6 +202,11 @@ Fullscreen=0
 the repo root, sends pad input through the game's own script hook and through an
 SDL virtual gamepad, and reads the frames and the log that the game writes.
 
+`python3 tools/check_mst.py assets/mettlearms_xb.mst` checks the master file the
+way the engine reads it, and the game modes of `tools/check_macos.sh` run it
+first. The engine does not stop when the header is not exact: it logs
+"Switching to Directory Mode" and fails later, and the game modes fail on that line.
+
 | Mode | What it proved on an M2 Pro |
 |---|---|
 | `build` | `./build.sh` exits 0 and the result is a Mach-O 64-bit arm64 executable. |

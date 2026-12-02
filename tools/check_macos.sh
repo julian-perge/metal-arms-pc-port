@@ -7,6 +7,8 @@
 #        with no other architecture in it.
 # title  The built game starts in the `play` launch mode on assets/ and reaches the title
 #        screen or the main menu. The frame goes to <evidence>/title.png.
+#        tools/check_mst.py must accept assets/mettlearms_xb.mst first. The modes title, level
+#        and pad fail when the game's log has "Switching to Directory Mode".
 # level  The game is walked with scripted pad input from the `play` launch mode through the
 #        menus into the first campaign level. The game's own log must name the loaded level,
 #        the frame must have the draw calls of a 3D scene, and it must be lit. The frame goes
@@ -62,6 +64,7 @@ need_binary() {
 need_data() {
     [ -f "$MST" ] || fail "$MST is missing (extract your own disc into assets/)"
     pass "$MST is present"
+    python3 tools/check_mst.py "$MST" || fail "the engine would not accept $MST"
 }
 
 check_build() {

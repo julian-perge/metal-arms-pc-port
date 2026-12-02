@@ -100,8 +100,10 @@ POS_RE = re.compile(r"^\[ma\] pos frame=(\d+) x=(-?[\d.]+) y=(-?[\d.]+) z=(-?[\d
 PAD_OPEN_RE = re.compile(r"^\[ma\] input: gamepad opened: (.*)$", re.M)
 VPAD_NAME = "Metal Arms virtual pad"
 # The crash logger of the port writes "[ma] *** CRASH ***", and a failed start writes "FAILED" lines.
+# The engine writes "Switching to Directory Mode" when it does not accept the master file, and then the
+# game fails later (tools/check_mst.py says why).
 CRASH_RE = re.compile(r"\*\*\* CRASH \*\*\*|^\[ma\] (crash|fatal)|fang_Startup FAILED|_GameInit: FAILED"
-                      r"|gameloop_Start returned 0|FANG ASSERT", re.M | re.I)
+                      r"|gameloop_Start returned 0|FANG ASSERT|Switching to Directory Mode", re.M | re.I)
 DIRECT_LOAD_RE = re.compile(r"^\[ma\] direct level load", re.M)
 PAUSE_MARK = "[ma] pause screen: open"
 CUTSCENE_RE = re.compile(r"^\[ma\] cutscene: (start|end)", re.M)
@@ -165,10 +167,11 @@ class Game:
         return self.proc.poll() is None and not CRASH_RE.search(self.text())
 
     def why_dead(self):
+        found = CRASH_RE.search(self.text())
         if self.proc.poll() is not None:
-            return f"the game exited with status {self.proc.returncode}"
-        if m := CRASH_RE.search(self.text()):
-            return f"the log holds '{m.group(0)}'"
+            return f"the game exited with status {self.proc.returncode}" + (f", and the log holds '{found.group(0)}'" if found else "")
+        if found:
+            return f"the log holds '{found.group(0)}'"
         return "unknown"
 
     def captures(self, after=0):
