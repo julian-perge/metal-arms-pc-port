@@ -2485,6 +2485,8 @@ static void _CaptureFrame( void )
 	static u32 _nEvery = 0;
 	static u32 _anKeptFrames[_CAPTURE_FILES_KEPT];
 	static u32 _nCaptureCount = 0;
+	static BOOL _bFailureLogged = FALSE;
+	BOOL bWritten = FALSE;
 	char szName[64], szPath[1024], szTempPath[1024];
 	D3DSURFACE_DESC Desc;
 	D3DLOCKED_RECT Lock;
@@ -2501,10 +2503,7 @@ static void _CaptureFrame( void )
 		_bSetupDone = TRUE;
 		if( pszDir && pszDir[0] && strlen( pszDir ) < sizeof( _szDir ) ) {
 			strcpy( _szDir, pszDir );
-			_nEvery = pszEvery ? (u32)atoi( pszEvery ) : 0;
-			if( _nEvery == 0 ) {
-				_nEvery = 60;
-			}
+			_nEvery = ( pszEvery && atoi( pszEvery ) > 0 ) ? (u32)atoi( pszEvery ) : 60;
 		}
 	}
 	nFrame = FVid_nSwapCounter + 1;
@@ -2515,9 +2514,14 @@ static void _CaptureFrame( void )
 	if( FAILED( FDX8_pDev->GetBackBuffer( 0, D3DBACKBUFFER_TYPE_MONO, &pBackBuffer ) ) || pBackBuffer == NULL ) {
 		return;
 	}
+	Desc.Format = D3DFMT_UNKNOWN;
 	if( FAILED( pBackBuffer->GetDesc( &Desc ) ) || ( Desc.Format != D3DFMT_A8R8G8B8 && Desc.Format != D3DFMT_X8R8G8B8 ) ||
 		FAILED( pBackBuffer->LockRect( &Lock, NULL, D3DLOCK_READONLY ) ) ) {
 		pBackBuffer->Release();
+		if( !_bFailureLogged ) {
+			_bFailureLogged = TRUE;
+			DEVPRINTF( "[ma] capture: the back buffer cannot be read (format %d), no frame is written\n", (int)Desc.Format );
+		}
 		return;
 	}
 
@@ -2541,7 +2545,7 @@ static void _CaptureFrame( void )
 		memcpy( &aHeader[22], &Desc.Height, 4 );
 		aHeader[26] = 1;
 		aHeader[28] = 24;
-		fwrite( aHeader, 1, sizeof( aHeader ), pFile );
+		bWritten = ( fwrite( aHeader, 1, sizeof( aHeader ), pFile ) == sizeof( aHeader ) );
 
 		// A picture file of this type holds the bottom row first.
 		memset( pRow, 0, Desc.Width * 3 + 4 );
@@ -2553,7 +2557,9 @@ static void _CaptureFrame( void )
 				pRow[nX*3 + 1] = pSrc[nX*4 + 1];
 				pRow[nX*3 + 2] = pSrc[nX*4 + 2];
 			}
-			fwrite( pRow, 1, nRowBytes, pFile );
+			if( fwrite( pRow, 1, nRowBytes, pFile ) != nRowBytes ) {
+				bWritten = FALSE;
+			}
 		}
 		free( pRow );
 	}
@@ -2563,7 +2569,7 @@ static void _CaptureFrame( void )
 	if( pFile == NULL ) {
 		return;
 	}
-	if( fclose( pFile ) != 0 || pRow == NULL || rename( szTempPath, szPath ) != 0 ) {
+	if( fclose( pFile ) != 0 || !bWritten || rename( szTempPath, szPath ) != 0 ) {
 		remove( szTempPath );
 		return;
 	}
