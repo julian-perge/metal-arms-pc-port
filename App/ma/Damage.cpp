@@ -1354,6 +1354,15 @@ BOOL CDamageForm::_Work( void ) {
 			( m_Damager.pBot && m_Damager.pBot == m_pDamageeEntity ) ? 1 : 0 );
 	}
 
+	// A form that lasts and has a damage period of 0 deals damage in every frame, with an intensity that was
+	// tuned at 60 fps, the Xbox frame rate. In this frame it deals its intensity times 60 times the frame
+	// time, so it deals the same damage in each second at any frame rate. A form for this frame only
+	// (m_fSecsUntilFormRetired of 0) is one hit and keeps its full intensity.
+	const f32 fFullNormIntensity = m_fNormIntensity;
+	if( ( m_fSecsUntilFormRetired != 0.0f ) && ( m_pDamageProfile->m_fDamagePeriod == 0.0f ) ) {
+		m_fNormIntensity *= 60.0f * FLoop_fPreviousLoopSecs;
+	}
+
 	if( bDealDamage ) {
 		if( m_fNormIntensity != 0.0f ) {
 			switch( m_nDamageDelivery ) {
@@ -1422,6 +1431,8 @@ BOOL CDamageForm::_Work( void ) {
 			}
 		}
 	}
+
+	m_fNormIntensity = fFullNormIntensity;
 
 	// Handle form retirement...
 

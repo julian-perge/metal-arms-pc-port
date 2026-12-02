@@ -127,6 +127,11 @@ void CFAntenna::SetPos( void )
 	// actual work done in bone callback to get latest position
 }
 
+static BOOL _IsFinite( const CFVec3A &rVec ) {
+	return ( fmath_Fcheck( rVec.x ) == FMATH_FCHECK_RESULT_OK ) && ( fmath_Fcheck( rVec.y ) == FMATH_FCHECK_RESULT_OK )
+		&& ( fmath_Fcheck( rVec.z ) == FMATH_FCHECK_RESULT_OK );
+}
+
 //-----------------------------------------------------------------------------
 // updates the antenna position, orientation and physics.  Call every frame.
 #define _MAX_ITERATIONS		( 1 )
@@ -143,6 +148,20 @@ void CFAntenna::Work( void )
 	{
 		// null out variables on a position snap.
 		// work also occurs in AnimateBone.
+		m_vBasePos.Set( m_paBoneData[0].mOr.m_vPos );
+		m_vBaseVel.Zero();
+		m_vSpringPos.Zero();
+		m_vSpringVel.Zero();
+		fboxfilter_Reset_f32( m_hFramerateFilter );
+	}
+
+	// A frame of length 0, such as the first frame after a streaming wait, has no finite 1/dt, and the
+	// spring below would turn into NaN and stay so. Such a frame leaves the spring as it is. A spring or base
+	// that is not finite for any other reason goes back to rest at the bone.
+	if( FLoop_fPreviousLoopSecs <= 0.0f ) {
+		return;
+	}
+	if( !_IsFinite( m_vSpringPos ) || !_IsFinite( m_vSpringVel ) || !_IsFinite( m_vBasePos ) || !_IsFinite( m_vBaseVel ) ) {
 		m_vBasePos.Set( m_paBoneData[0].mOr.m_vPos );
 		m_vBaseVel.Zero();
 		m_vSpringPos.Zero();
