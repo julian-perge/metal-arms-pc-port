@@ -26,8 +26,9 @@ endif()
 
 # _FANGDEF_WINGC selects GameCube alignment and disables the SSE paths in
 # fmath_vec/fangalign. The original Visual Studio projects were inconsistent: the
-# fang2win Debug library was built WITH it while ma_win was built WITHOUT it,
-# which is an ABI hazard since those macros change struct layout. Keep one
+# GCDebug and GCRelease configurations of fang2win were built WITH it while no
+# configuration of ma_win had it, which is an ABI hazard since those macros
+# change struct layout. Keep one
 # setting across every target here; default off matches retail semantics.
 option(MA_WINGC "GameCube alignment, no SSE (must match across all targets)" OFF)
 
