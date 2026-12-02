@@ -134,7 +134,7 @@ BOOL cutscene_Start( cutscene_Handle_t hCutscene, f32 fNormalizedVolume ){
 
 	_hCurrentCutscene = hCutscene;
 
-	_cutsceneStruct_t *pCutsceneStruct = ( _cutsceneStruct_t* ) _hCurrentCutscene;
+	_cutsceneStruct_t *pCutsceneStruct = ( _cutsceneStruct_t* )fang_Ptr( _hCurrentCutscene );
 
 #if !FANG_PRODUCTION_BUILD
 	_bAllowEarlyTermination = TRUE;

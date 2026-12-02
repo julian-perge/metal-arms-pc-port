@@ -3,8 +3,9 @@
 #
 #   ./build.sh
 #
-# Needs Apple clang, cmake and ninja. The Windows build does not use this script: see
-# tools/check_windows_build.sh.
+# Needs Apple clang, and from Homebrew: cmake ninja meson glslang sdl3 vulkan-headers
+# vulkan-loader molten-vk. The first run downloads and builds DXVK (tools/macos_dxvk.sh).
+# The Windows build does not use this script: see tools/check_windows_build.sh.
 set -euo pipefail
 cd "$(dirname "$0")"
 
@@ -17,6 +18,8 @@ BUILD="build/macos"
 # The compiler flag variables of the shell are removed, so that the build is the same in each shell.
 run() { env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS "$@"; }
 
-run cmake -S . -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_OSX_ARCHITECTURES=arm64
+./tools/macos_dxvk.sh
+run cmake -S . -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_OSX_ARCHITECTURES=arm64 \
+    -DMA_DXVK_ROOT="${MA_DEPS_DIR:-$PWD/build/deps}/dxvk-install"
 run cmake --build "$BUILD" --target metalarms
 file "$BUILD/metalarms"

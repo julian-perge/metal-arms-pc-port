@@ -1,0 +1,340 @@
+diff --git a/meson.build b/meson.build
+index 2d2cbe7e..8cba8085 100644
+--- a/meson.build
++++ b/meson.build
+@@ -208,6 +208,9 @@ glsl_args = [
+ if get_option('debug')
+   glsl_args += ['-gVS']
+ endif
++if platform == 'darwin'
++  glsl_args += ['-DDXVK_NO_SHADOW_SAMPLERS']
++endif
+ glsl_generator = generator(
+   glsl_compiler,
+   output    : [ '@BASENAME@.h' ],
+diff --git a/src/d3d8/meson.build b/src/d3d8/meson.build
+index 19064da7..7ca6b6a3 100644
+--- a/src/d3d8/meson.build
++++ b/src/d3d8/meson.build
+@@ -19,6 +19,9 @@ d3d8_link_depends = []
+ 
+ if platform != 'windows'
+   lib_d3d9 = d3d9_dep
++endif
++
++if platform != 'windows' and platform != 'darwin'
+   d3d8_ld_args      += [ '-Wl,--version-script', join_paths(meson.current_source_dir(), 'd3d8.sym') ]
+   d3d8_link_depends += files('d3d8.sym')
+ endif
+diff --git a/src/d3d9/meson.build b/src/d3d9/meson.build
+index 53d23a64..387ff4c6 100644
+--- a/src/d3d9/meson.build
++++ b/src/d3d9/meson.build
+@@ -55,7 +55,7 @@ d3d9_src = [
+ d3d9_ld_args      = []
+ d3d9_link_depends = []
+ 
+-if platform != 'windows'
++if platform != 'windows' and platform != 'darwin'
+   d3d9_ld_args      += [ '-Wl,--version-script', join_paths(meson.current_source_dir(), 'd3d9.sym') ]
+   d3d9_link_depends += files('d3d9.sym')
+ endif
+diff --git a/src/d3d9/shaders/d3d9_fixed_function_frag.glsl b/src/d3d9/shaders/d3d9_fixed_function_frag.glsl
+index f91a4fba..7a286bfe 100644
+--- a/src/d3d9/shaders/d3d9_fixed_function_frag.glsl
++++ b/src/d3d9/shaders/d3d9_fixed_function_frag.glsl
+@@ -305,7 +305,12 @@ vec4 sampleTexture(uint stage, vec4 texcoord, vec4 previousStageTextureVal) {
+         case TEXTURE_TYPE_2D:
+             if (state.mode >= SAMPLER_MODE_DREF) {
+                 texcoord.z = adjustDref(texcoord.z, state);
++#ifdef DXVK_NO_SHADOW_SAMPLERS
++                // MoltenVK turns a texture with any depth-compare sample into a Metal depth texture, and then a colour sample returns the red channel only.
++                texVal = vec4(texcoord.z <= texture(sampler2D(t2d[stage], sampler_heap[loadSamplerHeapIndex(stage)]), texcoord.xy).x ? 1.0f : 0.0f);
++#else
+                 texVal = texture(sampler2DShadow(t2d[stage], sampler_heap[loadSamplerHeapIndex(stage)]), texcoord.xyz).xxxx;
++#endif
+             } else {
+                 texVal = texture(sampler2D(t2d[stage], sampler_heap[loadSamplerHeapIndex(stage)]), texcoord.xy);
+             }
+@@ -313,7 +318,11 @@ vec4 sampleTexture(uint stage, vec4 texcoord, vec4 previousStageTextureVal) {
+         case TEXTURE_TYPE_CUBE:
+             if (state.mode >= SAMPLER_MODE_DREF) {
+                 texcoord.w = adjustDref(texcoord.w, state);
++#ifdef DXVK_NO_SHADOW_SAMPLERS
++                texVal = vec4(texcoord.w <= texture(samplerCube(tcube[stage], sampler_heap[loadSamplerHeapIndex(stage)]), texcoord.xyz).x ? 1.0f : 0.0f);
++#else
+                 texVal = texture(samplerCubeShadow(tcube[stage], sampler_heap[loadSamplerHeapIndex(stage)]), texcoord).xxxx;
++#endif
+             } else {
+                 texVal = texture(samplerCube(tcube[stage], sampler_heap[loadSamplerHeapIndex(stage)]), texcoord.xyz);
+             }
+diff --git a/src/dxvk/dxvk_adapter.cpp b/src/dxvk/dxvk_adapter.cpp
+index 96dfa5d1..5a54c18f 100644
+--- a/src/dxvk/dxvk_adapter.cpp
++++ b/src/dxvk/dxvk_adapter.cpp
+@@ -252,6 +252,11 @@ namespace dxvk {
+     for (const auto& ext : extensions)
+       extensionNames.push_back(ext.extensionName);
+ 
++#ifdef __APPLE__
++    // The Vulkan specification requires a device to enable this extension when the driver lists it.
++    extensionNames.push_back("VK_KHR_portability_subset");
++#endif
++
+     // Query queue infos
+     DxvkDeviceQueueMapping queueMapping = caps.getQueueMapping();
+ 
+diff --git a/src/dxvk/dxvk_context.cpp b/src/dxvk/dxvk_context.cpp
+index 28741ead..7a587a3e 100644
+--- a/src/dxvk/dxvk_context.cpp
++++ b/src/dxvk/dxvk_context.cpp
+@@ -7113,6 +7113,7 @@ namespace dxvk {
+               descriptorInfo.buffer.buffer = VK_NULL_HANDLE;
+               descriptorInfo.buffer.offset = 0;
+               descriptorInfo.buffer.range = VK_WHOLE_SIZE;
++              this->patchNullBufferDescriptor(descriptorInfo);
+             }
+           } else {
+             switch (binding.getDescriptorType()) {
+@@ -7210,6 +7211,7 @@ namespace dxvk {
+                   descriptorInfo.buffer.buffer = VK_NULL_HANDLE;
+                   descriptorInfo.buffer.offset = 0;
+                   descriptorInfo.buffer.range = VK_WHOLE_SIZE;
++                  this->patchNullBufferDescriptor(descriptorInfo);
+                 }
+               } break;
+ 
+@@ -7228,6 +7230,7 @@ namespace dxvk {
+                   descriptorInfo.buffer.buffer = VK_NULL_HANDLE;
+                   descriptorInfo.buffer.offset = 0;
+                   descriptorInfo.buffer.range = VK_WHOLE_SIZE;
++                  this->patchNullBufferDescriptor(descriptorInfo);
+                 }
+               } break;
+ 
+@@ -7851,6 +7854,14 @@ namespace dxvk {
+         offsets[i] = 0;
+         lengths[i] = 0;
+         strides[i] = 0;
++
++        // A driver without null descriptor support, such as MoltenVK, crashes on a null vertex buffer.
++        if (!m_device->features().extRobustness2.nullDescriptor) {
++          auto dummy = m_common->dummyResources().bufferInfo();
++          buffers[i] = dummy.buffer;
++          offsets[i] = dummy.offset;
++          lengths[i] = dummy.size;
++        }
+       }
+     }
+ 
+@@ -9238,6 +9249,19 @@ namespace dxvk {
+   }
+ 
+ 
++  void DxvkContext::patchNullBufferDescriptor(
++          DxvkLegacyDescriptor&     descriptor) {
++    // A driver without null descriptor support, such as MoltenVK, needs a real buffer in every buffer descriptor.
++    if (m_device->features().extRobustness2.nullDescriptor)
++      return;
++
++    auto dummy = m_common->dummyResources().bufferInfo();
++    descriptor.buffer.buffer = dummy.buffer;
++    descriptor.buffer.offset = dummy.offset;
++    descriptor.buffer.range = dummy.size;
++  }
++
++
+   void DxvkContext::resizeDescriptorArrays(
+           uint32_t                  bindingCount) {
+     m_legacyDescriptors.infos.resize(bindingCount);
+diff --git a/src/dxvk/dxvk_context.h b/src/dxvk/dxvk_context.h
+index df247b96..f0c7f3b9 100644
+--- a/src/dxvk/dxvk_context.h
++++ b/src/dxvk/dxvk_context.h
+@@ -1874,6 +1874,9 @@ namespace dxvk {
+ 
+     void freeZeroBuffer();
+ 
++    void patchNullBufferDescriptor(
++            DxvkLegacyDescriptor&     descriptor);
++
+     void resizeDescriptorArrays(
+             uint32_t                  bindingCount);
+ 
+diff --git a/src/dxvk/dxvk_device_info.cpp b/src/dxvk/dxvk_device_info.cpp
+index 6e821e96..356f976f 100644
+--- a/src/dxvk/dxvk_device_info.cpp
++++ b/src/dxvk/dxvk_device_info.cpp
+@@ -833,6 +833,13 @@ namespace dxvk {
+ 
+ 
+   std::vector<DxvkDeviceCapabilities::FeatureEntry> DxvkDeviceCapabilities::getFeatureList() {
++    // MoltenVK lacks these features. Direct3D 8 and 9 work without them, Direct3D 10 and 11 do not.
++#ifdef __APPLE__
++    #define DXVK_REQUIRE_NON_PORTABLE false
++#else
++    #define DXVK_REQUIRE_NON_PORTABLE true
++#endif
++
+     #define ENABLE_FEATURE(version, name, require)        \
+       FeatureEntry { nullptr, nullptr,                    \
+         &m_featuresSupported.version.name,                \
+@@ -864,7 +871,7 @@ namespace dxvk {
+       ENABLE_FEATURE(core.features, fillModeNonSolid, true),
+       ENABLE_FEATURE(core.features, fragmentStoresAndAtomics, true),
+       ENABLE_FEATURE(core.features, fullDrawIndexUint32, true),
+-      ENABLE_FEATURE(core.features, geometryShader, true),
++      ENABLE_FEATURE(core.features, geometryShader, DXVK_REQUIRE_NON_PORTABLE),
+       ENABLE_FEATURE(core.features, imageCubeArray, true),
+       ENABLE_FEATURE(core.features, independentBlend, true),
+       ENABLE_FEATURE(core.features, largePoints, false),
+@@ -877,7 +884,7 @@ namespace dxvk {
+       ENABLE_FEATURE(core.features, sampleRateShading, true),
+       ENABLE_FEATURE(core.features, samplerAnisotropy, true),
+       ENABLE_FEATURE(core.features, shaderClipDistance, true),
+-      ENABLE_FEATURE(core.features, shaderCullDistance, true),
++      ENABLE_FEATURE(core.features, shaderCullDistance, DXVK_REQUIRE_NON_PORTABLE),
+       ENABLE_FEATURE(core.features, shaderFloat64, false),
+       ENABLE_FEATURE(core.features, shaderImageGatherExtended, true),
+       ENABLE_FEATURE(core.features, shaderInt16, true),
+@@ -962,7 +969,7 @@ namespace dxvk {
+       ENABLE_EXT_FEATURE(extCustomBorderColor, customBorderColorWithoutFormat, false),
+ 
+       /* Depth clip matches D3D semantics where depth clamp does not */
+-      ENABLE_EXT_FEATURE(extDepthClipEnable, depthClipEnable, true),
++      ENABLE_EXT_FEATURE(extDepthClipEnable, depthClipEnable, DXVK_REQUIRE_NON_PORTABLE),
+ 
+       /* Controls depth bias behaviour with emulated depth formats */
+       ENABLE_EXT_FEATURE(extDepthBiasControl, depthBiasControl, false),
+@@ -1023,9 +1030,9 @@ namespace dxvk {
+       ENABLE_EXT_FEATURE(extPresentTiming, presentAtRelativeTime, false),
+ 
+       /* Robustness, all features effectively required for correctness */
+-      ENABLE_EXT_FEATURE(extRobustness2, robustBufferAccess2, true),
++      ENABLE_EXT_FEATURE(extRobustness2, robustBufferAccess2, DXVK_REQUIRE_NON_PORTABLE),
+       ENABLE_EXT_FEATURE(extRobustness2, robustImageAccess2, false),
+-      ENABLE_EXT_FEATURE(extRobustness2, nullDescriptor, true),
++      ENABLE_EXT_FEATURE(extRobustness2, nullDescriptor, DXVK_REQUIRE_NON_PORTABLE),
+ 
+       /* Sample locations, used to "disable" MSAA rendering */
+       ENABLE_EXT(extSampleLocations, false),
+diff --git a/src/dxvk/dxvk_graphics.cpp b/src/dxvk/dxvk_graphics.cpp
+index 38ca3e13..138a5b5c 100644
+--- a/src/dxvk/dxvk_graphics.cpp
++++ b/src/dxvk/dxvk_graphics.cpp
+@@ -610,8 +610,13 @@ namespace dxvk {
+ 
+     // Set up depth clip state. Require depth clip support,
+     // this is *not* equivalent to disabling depth clamp.
+-    rsDepthClipInfo.pNext = std::exchange(rsInfo.pNext, &rsDepthClipInfo);
+-    rsDepthClipInfo.depthClipEnable = state.rs.depthClipEnable();
++    if (device->features().extDepthClipEnable.depthClipEnable) {
++      rsDepthClipInfo.pNext = std::exchange(rsInfo.pNext, &rsDepthClipInfo);
++      rsDepthClipInfo.depthClipEnable = state.rs.depthClipEnable();
++    } else {
++      // Without VK_EXT_depth_clip_enable, Vulkan clips depth only when depth clamp is off.
++      rsInfo.depthClampEnable = VK_FALSE;
++    }
+ 
+     // Set up conservative rasterization if requested by the application.
+     if (state.rs.conservativeMode() != VK_CONSERVATIVE_RASTERIZATION_MODE_DISABLED_EXT) {
+diff --git a/src/dxvk/dxvk_instance.cpp b/src/dxvk/dxvk_instance.cpp
+index a7cb07b9..71f443c8 100644
+--- a/src/dxvk/dxvk_instance.cpp
++++ b/src/dxvk/dxvk_instance.cpp
+@@ -219,6 +219,15 @@ namespace dxvk {
+         extensionsEnabled.insert(ext);
+     }
+ 
++#ifdef __APPLE__
++    {
++      auto portability = vk::makeExtension(VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME);
++
++      if (extensionsSupported.find(portability) != extensionsSupported.end())
++        extensionsEnabled.insert(portability);
++    }
++#endif
++
+     Logger::info("Enabled instance extensions:");
+ 
+     for (const auto& ext : extensionsEnabled) {
+@@ -255,6 +264,14 @@ namespace dxvk {
+       info.enabledExtensionCount    = extensionNames.size();
+       info.ppEnabledExtensionNames  = extensionNames.data();
+ 
++#ifdef __APPLE__
++      // The Vulkan loader hides MoltenVK unless the instance asks for portability drivers.
++      for (const char* name : extensionNames) {
++        if (!std::strcmp(name, VK_KHR_PORTABILITY_ENUMERATION_EXTENSION_NAME))
++          info.flags |= VK_INSTANCE_CREATE_ENUMERATE_PORTABILITY_BIT_KHR;
++      }
++#endif
++
+       VkResult status = m_vkl->vkCreateInstance(&info, nullptr, &instance);
+ 
+       if (status != VK_SUCCESS) {
+diff --git a/src/dxvk/dxvk_shader.cpp b/src/dxvk/dxvk_shader.cpp
+index a375b65c..c8ca2c94 100644
+--- a/src/dxvk/dxvk_shader.cpp
++++ b/src/dxvk/dxvk_shader.cpp
+@@ -407,7 +407,10 @@ namespace dxvk {
+     rsInfo.lineWidth          = 1.0f;
+ 
+     // Only use the fixed depth clip state if we can't make it dynamic
+-    if (!m_device->features().extExtendedDynamicState3.extendedDynamicState3DepthClipEnable) {
++    if (!m_device->features().extDepthClipEnable.depthClipEnable) {
++      // Without VK_EXT_depth_clip_enable, Vulkan clips depth only when depth clamp is off.
++      rsInfo.depthClampEnable = VK_FALSE;
++    } else if (!m_device->features().extExtendedDynamicState3.extendedDynamicState3DepthClipEnable) {
+       rsDepthClipInfo.pNext = std::exchange(rsInfo.pNext, &rsDepthClipInfo);
+       rsDepthClipInfo.depthClipEnable = VK_TRUE;
+     }
+diff --git a/src/util/util_math.h b/src/util/util_math.h
+index 902eae0c..6039f1c3 100644
+--- a/src/util/util_math.h
++++ b/src/util/util_math.h
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include <cmath>
++#include <cstddef>
+ 
+ namespace dxvk {
+   
+diff --git a/src/util/util_win32_compat.h b/src/util/util_win32_compat.h
+index b706dca6..7a4b4a1e 100644
+--- a/src/util/util_win32_compat.h
++++ b/src/util/util_win32_compat.h
+@@ -1,6 +1,6 @@
+ #pragma once
+ 
+-#if defined(__unix__)
++#if defined(__unix__) || defined(__APPLE__)
+ 
+ #include <windows.h>
+ #include <dlfcn.h>
+diff --git a/subprojects/dxbc-spirv/sm3/sm3_resources.cpp b/subprojects/dxbc-spirv/sm3/sm3_resources.cpp
+index a92dd48..44890ae 100644
+--- a/subprojects/dxbc-spirv/sm3/sm3_resources.cpp
++++ b/subprojects/dxbc-spirv/sm3/sm3_resources.cpp
+@@ -763,9 +763,20 @@ void ResourceMap::emitSampleDref(
+     sizedDy = buildVector(builder, ir::ScalarType::eF32, texCoordComponentCount, dyComponents.data());
+   }
+ 
++#ifdef __APPLE__
++  /* MoltenVK turns a texture with any depth-compare sample into a Metal depth texture, and then
++   * a colour sample returns the red channel only. Sample the depth as a colour and compare here. */
++  auto depthColorType = ir::BasicType(ir::ScalarType::eF32, 4u);
++  auto depthColor = builder.add(ir::Op::ImageSample(depthColorType,
++    descriptor, sampler, ir::SsaDef(), sizedTexCoord, ir::SsaDef(),
++    lod, lodBias, ir::SsaDef(), sizedDx, sizedDy, ir::SsaDef()));
++  auto depthPass = builder.add(ir::Op::FLe(ir::ScalarType::eBool, reference, ir::extractFromVector(builder, depthColor, 0u)));
++  auto drefResult = builder.add(ir::Op::Select(ir::ScalarType::eF32, depthPass, builder.makeConstant(1.0f), builder.makeConstant(0.0f)));
++#else
+   auto drefResult = builder.add(ir::Op::ImageSample(ir::ScalarType::eF32,
+     descriptor, sampler, ir::SsaDef(), sizedTexCoord, ir::SsaDef(),
+     lod, lodBias, ir::SsaDef(), sizedDx, sizedDy, reference));
++#endif
+   drefResult = broadcastScalar(builder, drefResult, WriteMask(ComponentBit::eAll));
+   builder.add(ir::Op::Return(ir::BasicType(ir::ScalarType::eF32, 4u), drefResult));
+ }

@@ -7,6 +7,10 @@
 
 #include <cstdio>
 
+// The macOS build runs the game loop on the main thread (see fdx8loop.cpp), so it uses the
+// CString part of this file only.
+#if !defined(__APPLE__)
+
 CWinThread::CWinThread()
     : m_bAutoDelete( FALSE )
     , m_hThread( NULL )
@@ -149,6 +153,8 @@ BOOL CWinThread::PostThreadMessage( UINT nMessage, WPARAM wParam, LPARAM lParam 
     }
     return ::PostThreadMessage( m_nThreadID, nMessage, wParam, lParam ) != FALSE;
 }
+
+#endif
 
 // ---------------------------------------------------------------------------
 // CString

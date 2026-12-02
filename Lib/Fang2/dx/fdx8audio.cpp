@@ -1225,9 +1225,9 @@ static BOOL _BankLoadCallback( FResHandle_t hRes, void *pLoadedBase, u32 nLoaded
 		}
 
 		if( !_xadpcm_DecodeWave( poWaveformatSource,
-									(const u8 *)( (u32)poBankSource->pData + uFormatDataSize + poWaveSource->uOffset ),
+									(const u8 *)fang_Ptr( ( (u32)poBankSource->pData + uFormatDataSize + poWaveSource->uOffset ) ),
 									poWaveSource->uLength,
-									(u8 *)( (u32)poBankDestination->pData + uFormatDataSize + poWaveDestination->uOffset ) ) )
+									(u8 *)fang_Ptr( ( (u32)poBankDestination->pData + uFormatDataSize + poWaveDestination->uOffset ) ) ) )
 		{
 			DEVPRINTF( "[ FAUDIO ] Error %u: decoding wave '%s' failed !!!\n", __LINE__, poWaveSource->szName );
 			return FALSE;
@@ -1682,8 +1682,8 @@ void faudio_Work( void )
 
 							////
 							//
-							poWave = (FDataWvbFile_Wave_t *)poVirtualEmitter->oWaveHandle;
-							poBank = (FDataWvbFile_Bank_t *)(poWave->oBankHandle);
+							poWave = (FDataWvbFile_Wave_t *)fang_Ptr( poVirtualEmitter->oWaveHandle );
+							poBank = (FDataWvbFile_Bank_t *)fang_Ptr( (poWave->oBankHandle) );
 
 							_oBufferDescription.dwBufferBytes = poWave->uLength;
 							_oBufferDescription.lpwfxFormat   = (WAVEFORMATEX *)( (u32)poBank->pData + ( poWave->uIndex * sizeof( FDX8Data_WaveFormatEx_t ) ) );
@@ -1724,7 +1724,7 @@ void faudio_Work( void )
 							poVirtualEmitter->poRealEmitter  = poRealEmitter;
 
 							{
-								FDataWvbFile_Wave_t *poTmpWave = (FDataWvbFile_Wave_t *)poVirtualEmitter->oWaveHandle;
+								FDataWvbFile_Wave_t *poTmpWave = (FDataWvbFile_Wave_t *)fang_Ptr( poVirtualEmitter->oWaveHandle );
 								MA_AUDIO_TEMP( "[ma] TEMP emit2D NEW '%s' duck=%.3f master=%.3f\n",
 									poTmpWave->szName, poVirtualEmitter->fVolumeDucked, FAudio_fMasterSfxUnitVol );
 							}
@@ -1795,8 +1795,8 @@ void faudio_Work( void )
 
 							////
 							//
-							poWave = (FDataWvbFile_Wave_t *)poVirtualEmitter->oWaveHandle;
-							poBank = (FDataWvbFile_Bank_t *)(poWave->oBankHandle);
+							poWave = (FDataWvbFile_Wave_t *)fang_Ptr( poVirtualEmitter->oWaveHandle );
+							poBank = (FDataWvbFile_Bank_t *)fang_Ptr( (poWave->oBankHandle) );
 
 							_oBufferDescription.dwBufferBytes = poWave->uLength;
 							_oBufferDescription.lpwfxFormat   = (WAVEFORMATEX *)( (u32)poBank->pData + ( poWave->uIndex * sizeof( FDX8Data_WaveFormatEx_t ) ) );
@@ -1872,8 +1872,8 @@ void faudio_Work( void )
 
 								////
 								//
-								poWave = (FDataWvbFile_Wave_t *)poVirtualEmitter->oWaveHandle;
-								poBank = (FDataWvbFile_Bank_t *)(poWave->oBankHandle);
+								poWave = (FDataWvbFile_Wave_t *)fang_Ptr( poVirtualEmitter->oWaveHandle );
+								poBank = (FDataWvbFile_Bank_t *)fang_Ptr( (poWave->oBankHandle) );
 
 								_oBufferDescription.dwBufferBytes = poWave->uLength;
 								_oBufferDescription.lpwfxFormat   = (WAVEFORMATEX *)( (u32)poBank->pData + ( poWave->uIndex * sizeof( FDX8Data_WaveFormatEx_t ) ) );
@@ -1925,7 +1925,7 @@ void faudio_Work( void )
 								poVirtualEmitter->poRealEmitter  = poRealEmitter;
 
 								{
-									FDataWvbFile_Wave_t *poTmpWave = (FDataWvbFile_Wave_t *)poVirtualEmitter->oWaveHandle;
+									FDataWvbFile_Wave_t *poTmpWave = (FDataWvbFile_Wave_t *)fang_Ptr( poVirtualEmitter->oWaveHandle );
 									f32 fTmpDist = -1.0f;
 									if( poVirtualEmitter->poVirtualListenerCurrent )
 									{
@@ -2006,8 +2006,8 @@ void faudio_Work( void )
 
 								////
 								//
-								poWave = (FDataWvbFile_Wave_t *)poVirtualEmitter->oWaveHandle;
-								poBank = (FDataWvbFile_Bank_t *)(poWave->oBankHandle);
+								poWave = (FDataWvbFile_Wave_t *)fang_Ptr( poVirtualEmitter->oWaveHandle );
+								poBank = (FDataWvbFile_Bank_t *)fang_Ptr( (poWave->oBankHandle) );
 
 								_oBufferDescription.dwBufferBytes = poWave->uLength;
 								_oBufferDescription.lpwfxFormat   = (WAVEFORMATEX *)( (u32)poBank->pData + ( poWave->uIndex * sizeof( FDX8Data_WaveFormatEx_t ) ) );
@@ -2521,7 +2521,7 @@ BOOL faudio_IsValidBankHandle( FAudio_BankHandle_t oBankHandle )
 	FDataWvbFile_Bank_t *poBank = (FDataWvbFile_Bank_t *)flinklist_GetHead( &_oWaveBanksList );
 	while( poBank )
 	{
-		if( poBank == (FDataWvbFile_Bank_t *)oBankHandle )
+		if( poBank == (FDataWvbFile_Bank_t *)fang_Ptr( oBankHandle ) )
 		{
 			return TRUE;
 		}
@@ -2556,7 +2556,7 @@ BOOL faudio_IsValidWaveHandle( FAudio_WaveHandle_t oWaveHandle )
 		poWave = (FDataWvbFile_Wave_t *)( (u32)poBank + sizeof( FDataWvbFile_Bank_t ) );
 		for( uIndex = 0; uIndex < poBank->uWaves; ++uIndex, ++poWave )
 		{
-			if( poWave == (FDataWvbFile_Wave_t *)oWaveHandle )
+			if( poWave == (FDataWvbFile_Wave_t *)fang_Ptr( oWaveHandle ) )
 			{
 				return TRUE;
 			}
@@ -2759,7 +2759,7 @@ CFAudioEmitter *CFAudioEmitter::Create2D( FAudio_WaveHandle_t oWaveHandle, u8 uP
 		flinklist_AddTail( poVirtualEmitter->paoVirtualEmittersListActive, poVirtualEmitter );
 
 		{
-			FDataWvbFile_Wave_t *poTmpWave = (FDataWvbFile_Wave_t *)poVirtualEmitter->oWaveHandle;
+			FDataWvbFile_Wave_t *poTmpWave = (FDataWvbFile_Wave_t *)fang_Ptr( poVirtualEmitter->oWaveHandle );
 			MA_AUDIO_TEMP( "[ma] TEMP emitVIRT 2D '%s'\n", poTmpWave->szName );
 		}
 		return poVirtualEmitter->poAudioEmitter;
@@ -2870,7 +2870,7 @@ CFAudioEmitter *CFAudioEmitter::Create3D( FAudio_WaveHandle_t oWaveHandle, u8 uP
 		flinklist_AddTail( poVirtualEmitter->paoVirtualEmittersListActive, poVirtualEmitter );
 
 		{
-			FDataWvbFile_Wave_t *poTmpWave = (FDataWvbFile_Wave_t *)poVirtualEmitter->oWaveHandle;
+			FDataWvbFile_Wave_t *poTmpWave = (FDataWvbFile_Wave_t *)fang_Ptr( poVirtualEmitter->oWaveHandle );
 			MA_AUDIO_TEMP( "[ma] TEMP emitVIRT 3D '%s' rOut=%.1f\n", poTmpWave->szName, poVirtualEmitter->fRadiusOuter );
 		}
 		return poVirtualEmitter->poAudioEmitter;
@@ -3617,7 +3617,7 @@ void CFAudioEmitter::Play( u32 uLoops /* = 1 */ )
 
 	////
 	//
-	FDataWvbFile_Wave_t *poWave = (FDataWvbFile_Wave_t *)poVirtualEmitter->oWaveHandle;
+	FDataWvbFile_Wave_t *poWave = (FDataWvbFile_Wave_t *)fang_Ptr( poVirtualEmitter->oWaveHandle );
 
 //	FASSERT_MSG( ( fFirstLoopStartOffsetInSeconds < poWave->fLengthInSeconds ), "[ FAUDIO ] Error: Invalid fFirstLoopStartOffsetInSeconds !!!" );
 	//
@@ -3756,7 +3756,7 @@ void CFAudioEmitter::Stop( BOOL bAfterCurrentLoop )
 	}
 	else
 	{
-		FDataWvbFile_Wave_t *poWave      = (FDataWvbFile_Wave_t *)poVirtualEmitter->oWaveHandle;
+		FDataWvbFile_Wave_t *poWave      = (FDataWvbFile_Wave_t *)fang_Ptr( poVirtualEmitter->oWaveHandle );
 		poVirtualEmitter->fSecondsToPlay = ( ( poWave->fLengthInSeconds * (f32)( (u32)( poVirtualEmitter->fSecondsPlayed / poWave->fLengthInSeconds ) ) ) + poWave->fLengthInSeconds );
 	}
 
@@ -4128,7 +4128,7 @@ void _ApplyRealEmittersChanges( FLinkRoot_t *poVirtualEmittersListActive ) {
 				
 				// Frequency.
 				if( _EMITTER_STATE_CHANGE_FREQUENCY & poVirtualEmitter->uStateChanges ) {
-					poWave = (FDataWvbFile_Wave_t *)poVirtualEmitter->oWaveHandle;
+					poWave = (FDataWvbFile_Wave_t *)fang_Ptr( poVirtualEmitter->oWaveHandle );
 					uNewFreq = fmath_FloatToU32( poVirtualEmitter->fFrequencyFactor * poWave->fFreqHz );
 					FMATH_CLAMP( uNewFreq, DSBFREQUENCY_MIN, DSBFREQUENCY_MAX );
 					pDSBuffer->SetFrequency( uNewFreq );
@@ -4146,7 +4146,7 @@ void _ApplyRealEmittersChanges( FLinkRoot_t *poVirtualEmittersListActive ) {
 
 				// Play / unpause.
 				if( ( _EMITTER_STATE_CHANGE_PLAY | _EMITTER_STATE_CHANGE_UNPAUSE ) & poVirtualEmitter->uStateChanges ) {
-					poWave = (FDataWvbFile_Wave_t *)poVirtualEmitter->oWaveHandle;
+					poWave = (FDataWvbFile_Wave_t *)fang_Ptr( poVirtualEmitter->oWaveHandle );
 
 					if( poVirtualEmitter->uProperties & _EMITTER_PROPERTIES_LOOPING ) {
 						pDSBuffer->Play( 0, 0, DSBPLAY_LOOPING );
@@ -4210,7 +4210,7 @@ static void _DestroyAllEmittersFromABank( FAudio_BankHandle_t hBank ) {
 			// grab the next virtual emitter
 			pNextVEmitter = (_VirtualEmitter_t *)flinklist_GetNext( poVirtualEmittersList, poVirtualEmitter );
 
-			pWave = (FDataWvbFile_Wave_t *)poVirtualEmitter->oWaveHandle;
+			pWave = (FDataWvbFile_Wave_t *)fang_Ptr( poVirtualEmitter->oWaveHandle );
 			if( pWave->oBankHandle == hBank ) {
 				poVirtualEmitter->poAudioEmitter->Destroy();
 			}
@@ -4226,7 +4226,7 @@ static void _DestroyAllEmittersFromABank( FAudio_BankHandle_t hBank ) {
 			// grab the next virtual emitter
 			pNextVEmitter = (_VirtualEmitter_t *)flinklist_GetNext( poVirtualEmittersList, poVirtualEmitter );
 
-			pWave = (FDataWvbFile_Wave_t *)poVirtualEmitter->oWaveHandle;
+			pWave = (FDataWvbFile_Wave_t *)fang_Ptr( poVirtualEmitter->oWaveHandle );
 			if( pWave->oBankHandle == hBank ) {
 				poVirtualEmitter->poAudioEmitter->Destroy();
 			}
@@ -4793,7 +4793,7 @@ void CFAudioStream::Destroy( void )
 		return;
 	}
 
-	_Stream_t *poStream = (_Stream_t *)m_uData;
+	_Stream_t *poStream = (_Stream_t *)fang_Ptr( m_uData );
 
 	if( ! poStream->bIsActive )
 	{
@@ -4867,7 +4867,7 @@ void CFAudioStream::SetVolume( f32 fVolume )
 
 	FASSERT_MSG( FMATH_IS_UNIT_FLOAT( fVolume ), "[ FAUDIO ] Error: Invalid fVolume !!!" );
 
-	_Stream_t *poStream = (_Stream_t *)m_uData;
+	_Stream_t *poStream = (_Stream_t *)fang_Ptr( m_uData );
 
 	FASSERT_MSG( poStream->bIsActive, "[ FAUDIO ] Error: Invalid stream !!!" );
 
@@ -4895,7 +4895,7 @@ void CFAudioStream::SetPan( f32 fPanLeftRight )
 
 	FASSERT_MSG( FMATH_IS_BIPOLAR_UNIT_FLOAT( fPanLeftRight ), "[ FAUDIO ] Error: Invalid fPanLeftRight !!!" );
 
-	_Stream_t *poStream = (_Stream_t *)m_uData;
+	_Stream_t *poStream = (_Stream_t *)fang_Ptr( m_uData );
 
 	FASSERT_MSG( poStream->bIsActive, "[ FAUDIO ] Error: Invalid stream !!!" );
 
@@ -4921,7 +4921,7 @@ void CFAudioStream::SetEndOfPlayCallback( FAudio_StreamEndOfPlayCallback_t *pEnd
 		return;
 	}
 
-	_Stream_t *poStream = (_Stream_t *)m_uData;
+	_Stream_t *poStream = (_Stream_t *)fang_Ptr( m_uData );
 
 	FASSERT_MSG( poStream->bIsActive, "[ FAUDIO ] Error: Invalid stream !!!" );
 
@@ -4944,7 +4944,7 @@ void CFAudioStream::SetFrequencyFactor( f32 fFrequencyFactor )
 
 	FASSERT_MSG( ( 0.0f <= fFrequencyFactor ), "[ FAUDIO ] Error: Invalid fFrequencyFactor !!!" );
 
-	_Stream_t *poStream = (_Stream_t *)m_uData;
+	_Stream_t *poStream = (_Stream_t *)fang_Ptr( m_uData );
 
 	FASSERT_MSG( poStream->bIsActive, "[ FAUDIO ] Error: Invalid stream !!!" );
 
@@ -4967,7 +4967,7 @@ void CFAudioStream::Play( u32 uLoops /* = 1 */ )
 {
 	// TEMP log BEFORE any early-out so we can see why Play never reaches DS.
 	{
-		_Stream_t *pDiag = (_Stream_t *)m_uData;
+		_Stream_t *pDiag = (_Stream_t *)fang_Ptr( m_uData );
 		MA_AUDIO_TEMP( "[ma] TEMP stream Play enter active=%d state=%d loops=%u ohFile=%d\n",
 			pDiag ? (int)pDiag->bIsActive : -1,
 			pDiag ? (int)pDiag->oeState : -1,
@@ -4981,7 +4981,7 @@ void CFAudioStream::Play( u32 uLoops /* = 1 */ )
 		return;
 	}
 
-	_Stream_t *poStream = (_Stream_t *)m_uData;
+	_Stream_t *poStream = (_Stream_t *)fang_Ptr( m_uData );
 
 	FASSERT_MSG( poStream->bIsActive, "[ FAUDIO ] Error: Invalid stream !!!" );
 
@@ -5053,7 +5053,7 @@ void CFAudioStream::Pause( BOOL bEnabled )
 		return;
 	}
 
-	_Stream_t *poStream = (_Stream_t *)m_uData;
+	_Stream_t *poStream = (_Stream_t *)fang_Ptr( m_uData );
 
 	FASSERT_MSG( poStream->bIsActive, "[ FAUDIO ] Error: Invalid stream !!!" );
 
@@ -5095,7 +5095,7 @@ void CFAudioStream::Stop( BOOL bAfterCurrentLoop )
 		return;
 	}
 
-	_Stream_t *poStream = (_Stream_t *)m_uData;
+	_Stream_t *poStream = (_Stream_t *)fang_Ptr( m_uData );
 
 	FASSERT_MSG( poStream->bIsActive, "[ FAUDIO ] Error: Invalid stream !!!" );
 
@@ -5129,7 +5129,7 @@ FAudio_StreamState_e CFAudioStream::GetState( void )
 		return FAUDIO_STREAM_STATE_ERROR;
 	}
 
-	_Stream_t *poStream = (_Stream_t *)m_uData;
+	_Stream_t *poStream = (_Stream_t *)fang_Ptr( m_uData );
 
 	FASSERT_MSG( poStream->bIsActive, "[ FAUDIO ] Error: Invalid stream !!!" );
 
@@ -5154,7 +5154,7 @@ f32 CFAudioStream::GetSecondsPlayed( void )
 		return 0.0f;
 	}
 
-	_Stream_t *poStream = (_Stream_t *)m_uData;
+	_Stream_t *poStream = (_Stream_t *)fang_Ptr( m_uData );
 
 	FASSERT_MSG( poStream->bIsActive, "[ FAUDIO ] Error: Invalid stream !!!" );
 
@@ -5169,7 +5169,7 @@ f32 CFAudioStream::GetSecondsToPlay( void )
 		return 0.0f;
 	}
 
-	_Stream_t *poStream = (_Stream_t *)m_uData;
+	_Stream_t *poStream = (_Stream_t *)fang_Ptr( m_uData );
 
 	FASSERT_MSG( poStream->bIsActive, "[ FAUDIO ] Error: Invalid stream !!!" );
 
@@ -5231,7 +5231,7 @@ FAudio_PauseLevel_e CFAudioStream::GetPauseLevel( void )
 		return FAUDIO_PAUSE_LEVEL_NONE;
 	}
 
-	_Stream_t *poStream = (_Stream_t *)m_uData;
+	_Stream_t *poStream = (_Stream_t *)fang_Ptr( m_uData );
 
 	FASSERT_MSG( poStream->bIsActive, "[ FAUDIO ] Error: Invalid stream !!!" );
 
@@ -5246,7 +5246,7 @@ void CFAudioStream::SetPauseLevel( FAudio_PauseLevel_e eNewPauseLevel )
 		return;
 	}
 
-	_Stream_t *poStream = (_Stream_t *)m_uData;
+	_Stream_t *poStream = (_Stream_t *)fang_Ptr( m_uData );
 
 	FASSERT_MSG( poStream->bIsActive, "[ FAUDIO ] Error: Invalid stream !!!" );
 
@@ -5282,7 +5282,7 @@ cchar *CFAudioStream::GetName( void )
 		return NULL;
 	}
 
-	_Stream_t *poStream = (_Stream_t *)m_uData;
+	_Stream_t *poStream = (_Stream_t *)fang_Ptr( m_uData );
 
 	FASSERT_MSG( poStream->bIsActive, "[ FAUDIO ] Error: Invalid stream !!!" );
 

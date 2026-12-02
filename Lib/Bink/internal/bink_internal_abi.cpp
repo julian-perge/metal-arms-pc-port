@@ -37,6 +37,13 @@
 #include "bink_audio.h"
 #include "bink_decoder.h"
 
+#if defined(__APPLE__)
+/* compat/macos/windows.h defines the min and max macros, and this file calls
+ * std::min and std::max. */
+#undef min
+#undef max
+#endif
+
 namespace {
 
 char g_error[512] = "no error";
@@ -270,9 +277,14 @@ bool audioCreate(Movie* movie, int sampleRate, int channels) {
     audio.bufferBytes = audio.format.nAvgBytesPerSec / 4;
   audio.volume = 32768;
 
+#if defined(__APPLE__)
+  /* The SDL3 DirectSound layer has no focus window, so it takes no handle. */
+  HWND window = nullptr;
+#else
   HWND window = FindWindowA("Fang D3D Window", nullptr);
   if (!window) window = GetForegroundWindow();
   if (!window) window = GetDesktopWindow();
+#endif
 
   HRESULT hr = DirectSoundCreate8(nullptr, &audio.ds, nullptr);
   if (FAILED(hr)) {

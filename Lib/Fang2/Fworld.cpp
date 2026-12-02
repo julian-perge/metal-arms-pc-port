@@ -429,12 +429,12 @@ BOOL fworld_CreateGameObjects( cchar *pszWorldResName, const void *pFixupOffsetB
 						}
 					}
 
-					pMesh->m_paColorStreams = (ColorStream_t *)( (u32)pFixupOffsetBase + (u32)pMesh->m_paColorStreams );
+					pMesh->m_paColorStreams = (ColorStream_t *)fang_Ptr( ( (u32)pFixupOffsetBase + (u32)pMesh->m_paColorStreams ) );
 					for ( j = 0; j < pMesh->m_nColorStreamCount; j++ )
 					{
 						if( pMesh->m_paColorStreams[j].paVertexColors ) 
 						{
-							pMesh->m_paColorStreams[j].paVertexColors = (void *)( (u32)pFixupOffsetBase + (u32)pMesh->m_paColorStreams[j].paVertexColors );
+							pMesh->m_paColorStreams[j].paVertexColors = (void *)fang_Ptr( ( (u32)pFixupOffsetBase + (u32)pMesh->m_paColorStreams[j].paVertexColors ) );
 						}
 					}
 				}
