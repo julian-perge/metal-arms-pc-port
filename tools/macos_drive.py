@@ -11,6 +11,7 @@ level  Walks from there through the menus into the first campaign level with scr
 pad    Reaches the level the same way, then holds the left stick of an SDL virtual gamepad
        (MA_VIRTUAL_PAD) and reads the world position of Glitch from the game's log. A second
        run with no stick input must leave the position unchanged.
+csv    Starts the game with MA_CSV_DUMP and compares the table that it logs with tools/check_csv.py.
 
 The driver needs no screen recording permission and sends no synthetic key events: the game
 writes its own frames (MA_CAPTURE_DIR, MA_CAPTURE_EVERY) and its own log (MA_LOG).
@@ -35,6 +36,8 @@ What the game must do for this driver, in every build configuration:
 - MA_BOT_TRACE=1: log "[ma] bot frame=<n> t=<game seconds> name= x= y= z=" for each bot in the world,
   on the first frame in each 1/20 s of game time. The bot of a player has the name "player".
 - "[ma] direct level load" when a level is loaded without the menus.
+- MA_CSV_DUMP=<file>:<table>: when fgamedata_LoadFileToFMem loads <file>, log each field of every table named <table>
+  as "[ma] csv dump table=<n> field=<n> type=<n> len=<n> part=<n> data=<hex>", then "[ma] csv dump end ...".
 - "[ma] checkpoint: the largest save so far used <n> of <size> bytes" when a checkpoint save is the largest so far.
 - "[ma] cutscene: start '<file>'" when a movie of a level starts, and "[ma] cutscene: end" when
   it ends or the player skips it.
@@ -106,6 +109,9 @@ VPAD_NAME = "Metal Arms virtual pad"
 CRASH_RE = re.compile(r"\*\*\* CRASH \*\*\*|^\[ma\] (crash|fatal)|fang_Startup FAILED|_GameInit: FAILED"
                       r"|gameloop_Start returned 0|FANG ASSERT|Switching to Directory Mode", re.M | re.I)
 DIRECT_LOAD_RE = re.compile(r"^\[ma\] direct level load", re.M)
+# A table with string, float and wide string fields, in a file that the game loads before the title screen.
+CSV_FILE, CSV_TABLE = "msgbox.csv", "losedatawarning"
+CSV_END_RE = re.compile(r"^\[ma\] csv dump end ", re.M)
 CHECKPOINT_RE = re.compile(r"^\[ma\] checkpoint: the largest save so far used (\d+) of (\d+) bytes", re.M)
 CHECKPOINT_MIN_ROOM = 0.25  # share of the used bytes that _CHECKPOINT_STREAM_SIZE (Lib/Fang2/FCheckPoint.cpp) must hold beyond them
 PAUSE_MARK = "[ma] pause screen: open"
@@ -395,6 +401,19 @@ def level(args):
         keep_log(game, args.evidence, "level.log")
 
 
+def csv(args):
+    drop_old(args.evidence, ["csv.log"])
+    game = Game(args.bin, args.stage, {"MA_CSV_DUMP": f"{CSV_FILE}:{CSV_TABLE}"})
+    try:
+        if not game.wait(lambda: CSV_END_RE.search(game.text()), 120):
+            say(f"FAIL: the game logged no dump of {CSV_FILE} ({game.why_dead() if not game.alive() else 'timeout'})")
+            return 1
+        return subprocess.run([sys.executable, str(ROOT / "tools" / "check_csv.py"), str(ROOT / "assets" / "mettlearms_xb.mst"),
+                               CSV_FILE, CSV_TABLE, str(game.log)]).returncode
+    finally:
+        keep_log(game, args.evidence, "csv.log")
+
+
 def travel(game, seconds):
     """Distance in feet between the position of Glitch now and after the given time."""
     before = game.positions()
@@ -647,14 +666,14 @@ def slide(args):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["title", "level", "pad", "slide"])
+    ap.add_argument("mode", choices=["title", "level", "pad", "slide", "csv"])
     ap.add_argument("--bin", required=True)
     ap.add_argument("--stage", required=True)
     ap.add_argument("--evidence", required=True)
     args = ap.parse_args()
     Path(args.evidence).mkdir(parents=True, exist_ok=True)
     Path(args.stage).parent.mkdir(parents=True, exist_ok=True)
-    sys.exit({"title": title, "level": level, "pad": pad, "slide": slide}[args.mode](args))
+    sys.exit({"title": title, "level": level, "pad": pad, "slide": slide, "csv": csv}[args.mode](args))
 
 
 if __name__ == "__main__":
