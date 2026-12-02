@@ -332,7 +332,23 @@ void CFTimer::InitFrequencyAndPeriod( u32 nFrequency )
 
 
 
-#if !FANG_PLATFORM_XB
+#if defined(__APPLE__)
+	// arm64 has no RDTSC instruction. The performance counter takes its place, and fdx8cpu.cpp
+	// reports the frequency of that counter as the RDTSC frequency.
+	static inline u32 _RDTSC32( void ) 
+	{
+		LARGE_INTEGER Ticks;
+		QueryPerformanceCounter( &Ticks );
+		return Ticks.LowPart;
+	}
+
+	static inline u64 _RDTSC64( void ) 
+	{
+		LARGE_INTEGER Ticks;
+		QueryPerformanceCounter( &Ticks );
+		return (u64)Ticks.QuadPart;
+	}
+#elif !FANG_PLATFORM_XB
 	// Executes the CPU RDTSC instruction and returns the 32-bit low result.
 	static inline u32 _RDTSC32( void ) 
 	{

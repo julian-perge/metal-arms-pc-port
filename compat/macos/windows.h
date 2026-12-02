@@ -220,6 +220,33 @@ int ma_vswprintf(WCHAR *pDst, const WCHAR *pszFormat, va_list Args);
 }
 #endif
 
+#ifdef __cplusplus
+// The engine was written for a compiler where wchar_t is unsigned short, so it passes u16
+// strings to the wide string functions. These overloads take both types.
+struct ma_CWStr { const WCHAR *p; ma_CWStr(const WCHAR *q) : p(q) {} ma_CWStr(const unsigned short *q) : p((const WCHAR *)q) {} };
+struct ma_WBuf { WCHAR *p; ma_WBuf(WCHAR *q) : p(q) {} ma_WBuf(unsigned short *q) : p((WCHAR *)q) {} };
+inline size_t ma_wcslen(ma_CWStr s) { return ma_wcslen(s.p); }
+inline WCHAR *ma_wcscpy(ma_WBuf d, ma_CWStr s) { return ma_wcscpy(d.p, s.p); }
+inline WCHAR *ma_wcsncpy(ma_WBuf d, ma_CWStr s, size_t n) { return ma_wcsncpy(d.p, s.p, n); }
+inline WCHAR *ma_wcscat(ma_WBuf d, ma_CWStr s) { return ma_wcscat(d.p, s.p); }
+inline WCHAR *ma_wcsncat(ma_WBuf d, ma_CWStr s, size_t n) { return ma_wcsncat(d.p, s.p, n); }
+inline int ma_wcscmp(ma_CWStr a, ma_CWStr b) { return ma_wcscmp(a.p, b.p); }
+inline int ma_wcsncmp(ma_CWStr a, ma_CWStr b, size_t n) { return ma_wcsncmp(a.p, b.p, n); }
+inline int ma_wcsicmp(ma_CWStr a, ma_CWStr b) { return ma_wcsicmp(a.p, b.p); }
+inline int ma_wcsnicmp(ma_CWStr a, ma_CWStr b, size_t n) { return ma_wcsnicmp(a.p, b.p, n); }
+inline WCHAR *ma_wcschr(ma_CWStr s, WCHAR c) { return ma_wcschr(s.p, c); }
+inline WCHAR *ma_wcsrchr(ma_CWStr s, WCHAR c) { return ma_wcsrchr(s.p, c); }
+inline WCHAR *ma_wcsstr(ma_CWStr s, ma_CWStr f) { return ma_wcsstr(s.p, f.p); }
+inline WCHAR *ma_wcsupr(unsigned short *s) { return ma_wcsupr((WCHAR *)s); }
+inline WCHAR *ma_wcslwr(unsigned short *s) { return ma_wcslwr((WCHAR *)s); }
+inline int ma_wtoi(const unsigned short *s) { return ma_wtoi((const WCHAR *)s); }
+inline double ma_wtof(const unsigned short *s) { return ma_wtof((const WCHAR *)s); }
+inline int ma_vsnwprintf(ma_WBuf d, size_t n, ma_CWStr f, va_list a) { return ma_vsnwprintf(d.p, n, f.p, a); }
+inline int ma_vswprintf(ma_WBuf d, ma_CWStr f, va_list a) { return ma_vswprintf(d.p, f.p, a); }
+inline int ma_snwprintf(ma_WBuf d, size_t n, ma_CWStr f, ...) { va_list a; va_start(a, f); int r = ma_vsnwprintf(d.p, n, f.p, a); va_end(a); return r; }
+inline int ma_swprintf(ma_WBuf d, ma_CWStr f, ...) { va_list a; va_start(a, f); int r = ma_vswprintf(d.p, f.p, a); va_end(a); return r; }
+#endif
+
 #define wcslen ma_wcslen
 #define wcscpy ma_wcscpy
 #define wcsncpy ma_wcsncpy
@@ -335,6 +362,47 @@ typedef struct _RTL_CRITICAL_SECTION { void *pImpl; } CRITICAL_SECTION, *LPCRITI
 typedef DWORD (*LPTHREAD_START_ROUTINE)(LPVOID);
 typedef LPTHREAD_START_ROUTINE PTHREAD_START_ROUTINE;
 
+#define ERROR_PATH_NOT_FOUND 3
+#define ERROR_INVALID_HANDLE 6
+#define ERROR_NOT_ENOUGH_MEMORY 8
+#define ERROR_NO_MORE_FILES 18
+#define ERROR_GEN_FAILURE 31
+#define ERROR_SHARING_VIOLATION 32
+#define ERROR_FILE_EXISTS 80
+#define ERROR_INVALID_PARAMETER 87
+#define ERROR_DISK_FULL 112
+#define ERROR_INSUFFICIENT_BUFFER 122
+#define ERROR_NEGATIVE_SEEK 131
+#define ERROR_DIR_NOT_EMPTY 145
+#define ERROR_ENVVAR_NOT_FOUND 203
+#define ERROR_NOT_OWNER 288
+#define ERROR_TOO_MANY_POSTS 298
+#define ERROR_INVALID_ADDRESS 487
+#define WAIT_IO_COMPLETION 0xC0
+#define THREAD_PRIORITY_ERROR_RETURN 0x7fffffff
+#define CP_THREAD_ACP 3
+#define WC_NO_BEST_FIT_CHARS 0x400
+typedef void (*LPOVERLAPPED_COMPLETION_ROUTINE)(DWORD nError, DWORD nBytes, LPOVERLAPPED pOverlapped);
+typedef struct _WIN32_FIND_DATAW {
+	DWORD dwFileAttributes;
+	FILETIME ftCreationTime, ftLastAccessTime, ftLastWriteTime;
+	DWORD nFileSizeHigh, nFileSizeLow, dwReserved0, dwReserved1;
+	WCHAR cFileName[MAX_PATH];
+	WCHAR cAlternateFileName[14];
+} WIN32_FIND_DATAW, *PWIN32_FIND_DATAW, *LPWIN32_FIND_DATAW;
+typedef struct _WIN32_FILE_ATTRIBUTE_DATA {
+	DWORD dwFileAttributes;
+	FILETIME ftCreationTime, ftLastAccessTime, ftLastWriteTime;
+	DWORD nFileSizeHigh, nFileSizeLow;
+} WIN32_FILE_ATTRIBUTE_DATA, *LPWIN32_FILE_ATTRIBUTE_DATA;
+typedef enum _GET_FILEEX_INFO_LEVELS { GetFileExInfoStandard } GET_FILEEX_INFO_LEVELS;
+struct _wfinddata_t {
+	unsigned attrib;
+	time_t time_create, time_access, time_write;
+	unsigned long size;
+	WCHAR name[MAX_PATH];
+};
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -437,6 +505,30 @@ BOOL VirtualProtect(LPVOID pAddress, SIZE_T nBytes, DWORD nProtect, PDWORD pnOld
 HRESULT CoInitialize(LPVOID pReserved);
 void CoUninitialize(void);
 
+// The file module reads with ReadFileEx. The read is done at once, and the completion routine
+// runs when the calling thread next waits with bAlertable set, as an APC does on Windows.
+BOOL ReadFileEx(HANDLE hFile, LPVOID pBuffer, DWORD nBytes, LPOVERLAPPED pOverlapped, LPOVERLAPPED_COMPLETION_ROUTINE pFcn);
+DWORD WaitForSingleObjectEx(HANDLE hObject, DWORD nMilliseconds, BOOL bAlertable);
+DWORD SleepEx(DWORD nMilliseconds, BOOL bAlertable);
+BOOL CancelIo(HANDLE hFile);
+BOOL GetFileSizeEx(HANDLE hFile, PLARGE_INTEGER pnSize);
+BOOL SetFilePointerEx(HANDLE hFile, LARGE_INTEGER nDistance, PLARGE_INTEGER pnNewPosition, DWORD nMethod);
+BOOL GetFileAttributesExA(LPCSTR pszName, GET_FILEEX_INFO_LEVELS nLevel, LPVOID pData);
+int GetThreadPriority(HANDLE hThread);
+// The wide functions take UTF-16 names and use UTF-8 names on the disk.
+DWORD GetModuleFileNameW(HMODULE hModule, LPWSTR pszName, DWORD nSize);
+BOOL CreateDirectoryW(LPCWSTR pszName, LPSECURITY_ATTRIBUTES pSecurity);
+BOOL DeleteFileW(LPCWSTR pszName);
+BOOL MoveFileW(LPCWSTR pszFrom, LPCWSTR pszTo);
+HANDLE FindFirstFileW(LPCWSTR pszPattern, WIN32_FIND_DATAW *pData);
+BOOL FindNextFileW(HANDLE hFind, WIN32_FIND_DATAW *pData);
+FILE *ma_wfopen(const WCHAR *pszName, const WCHAR *pszMode);
+long ma_filelength(int nFd);
+WCHAR *ma_wgetcwd(WCHAR *pszBuffer, int nMaxChars);
+intptr_t ma_wfindfirst(const WCHAR *pszPattern, struct _wfinddata_t *pData);
+int ma_wfindnext(intptr_t hFind, struct _wfinddata_t *pData);
+int ma_findclose(intptr_t hFind);
+
 // Keyboard state for the dev keys. The shim answers from the SDL keyboard state.
 SHORT GetAsyncKeyState(int nVirtualKey);
 SHORT GetKeyState(int nVirtualKey);
@@ -470,6 +562,19 @@ SHORT GetKeyState(int nVirtualKey);
 #define CreateEvent CreateEventA
 #define CreateMutex CreateMutexA
 #define CreateSemaphore CreateSemaphoreA
+#define GetFileAttributesEx GetFileAttributesExA
+#define _wfopen ma_wfopen
+#define _filelength ma_filelength
+#define _wgetcwd ma_wgetcwd
+#define _wfindfirst ma_wfindfirst
+#define _wfindnext ma_wfindnext
+#define _findclose ma_findclose
+#ifdef __cplusplus
+inline DWORD GetModuleFileNameW(HMODULE hModule, unsigned short *pszName, DWORD nSize) { return GetModuleFileNameW(hModule, (LPWSTR)pszName, nSize); }
+inline FILE *ma_wfopen(ma_CWStr Name, ma_CWStr Mode) { return ma_wfopen(Name.p, Mode.p); }
+inline WCHAR *ma_wgetcwd(unsigned short *pszBuffer, int nMaxChars) { return ma_wgetcwd((WCHAR *)pszBuffer, nMaxChars); }
+inline intptr_t ma_wfindfirst(const unsigned short *pszPattern, struct _wfinddata_t *pData) { return ma_wfindfirst((const WCHAR *)pszPattern, pData); }
+#endif
 
 // ---- virtual key codes ----
 #define VK_LBUTTON 0x01
