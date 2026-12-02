@@ -27,7 +27,7 @@
 
 #include "../gameloop.h"
 #include "../gamepad.h"	// Gamepad_fMouseSensitivity
-#include "faudio.h"		// FAudio_f2DVolumeScale, FAudio_fMinDistanceFraction
+#include "faudio.h"
 #include "fpadio.h"		// fpadio_SetSynthKeyOverrides, FPADIO_INPUT_*
 #include "Settings.h"
 #if !defined(__APPLE__)
@@ -199,10 +199,6 @@ static void _OpenLog( void )
 	if( GetModuleFileName( NULL, szExe, MAX_PATH ) ) {
 		_Trace( "[ma] WinMain, exe = %s\n", szExe );
 	}
-	_Trace( "[ma] audio mix   : Volume2D=%.3f (%.1f dB) MinDistanceFraction=%.3f\n",
-		FAudio_f2DVolumeScale,
-		20.0f * (float)log10( (double)( FAudio_f2DVolumeScale > 0.0001f ? FAudio_f2DVolumeScale : 0.0001f ) ),
-		FAudio_fMinDistanceFraction );
 }
 
 // Also used by compat/mfc.cpp to report the game thread's lifecycle, which has
@@ -700,22 +696,6 @@ static void _LoadConfig( void )
 	}
 
 
-	// [Audio] mix tuning. Whether a mix sounds right is judged by ear, not read
-	// off the code, so both knobs that decide the 2D-vs-3D balance are editable
-	// here rather than baked into fdx8audio -- see faudio.h for what each one
-	// means. _SaveConfig writes them back so they show up in the file.
-	{
-		f32 f2D  = oSettings.ReadCustomFloat( "Audio", "Volume2D", FAUDIO_DEFAULT_2D_VOLUME_SCALE );
-		f32 fMin = oSettings.ReadCustomFloat( "Audio", "MinDistanceFraction", FAUDIO_DEFAULT_MIN_DISTANCE_FRACTION );
-		// Clamp: 0 silences every 2D sound, a fat-fingered 10 would blast.
-		if( f2D  < 0.0f )  { f2D  = 0.0f; }
-		if( f2D  > 1.0f )  { f2D  = 1.0f; }
-		if( fMin < 0.05f ) { fMin = 0.05f; }
-		if( fMin > 1.0f )  { fMin = 1.0f; }
-		FAudio_f2DVolumeScale       = f2D;
-		FAudio_fMinDistanceFraction = fMin;
-	}
-
 	// Mouse look sensitivity (phase 1): scales only the mouse-look deltas in
 	// CPlayer::Work, not the sticks. Clamp to a sane band so a typo cannot
 	// freeze or rocket the view.
@@ -790,8 +770,6 @@ static void _SaveConfig( void )
 		oSettings.WriteCustomInt( "Debug", "WireLightForce", FWin_bTEMPDebugLightForce ? 1 : 0 );
 		oSettings.WriteCustomInt( "Debug", "WireCullNone", FWin_bTEMPDebugCullNone ? 1 : 0 );
 	}
-	oSettings.WriteCustomFloat( "Audio", "Volume2D", FAudio_f2DVolumeScale );
-	oSettings.WriteCustomFloat( "Audio", "MinDistanceFraction", FAudio_fMinDistanceFraction );
 }
 
 static HINSTANCE _hInstance = NULL;
