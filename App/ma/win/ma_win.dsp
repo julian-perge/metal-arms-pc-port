@@ -382,7 +382,7 @@ SOURCE=.\VidMode.cpp
 # End Source File
 # Begin Source File
 
-SOURCE=.\winprintf.cpp
+SOURCE=.\WinPrintf.cpp
 
 !IF  "$(CFG)" == "ma_win - Win32 Release"
 
@@ -2427,7 +2427,7 @@ SOURCE=.\VidMode.h
 # End Source File
 # Begin Source File
 
-SOURCE=.\winprintf.h
+SOURCE=.\WinPrintf.h
 # End Source File
 # End Group
 # Begin Group "AI Headers"

@@ -10,7 +10,7 @@
 
 #include "fcolor.h"
 #include "resource.h"
-#include "winprintf.h"
+#include "WinPrintf.h"
 #include "fvid.h"
 
 /////////////////////////////////////////////////////////////////////////////

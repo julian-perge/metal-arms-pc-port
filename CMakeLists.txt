@@ -5,9 +5,14 @@ project(ma C CXX)
 # This rebuilds the original Metal Arms Windows target (App/ma/win/ma_win.vcproj)
 # with mingw-w64 instead of Visual Studio .NET 2003.
 #
-#   . /workspaces/ma/tools/env.sh
 #   cmake -S . -B ../build -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-mingw-i686.cmake
 #   cmake --build ../build -j8
+#
+# The toolchain file takes the compilers from MA_TOOLS (-DMA_TOOLS=<folder> or
+# the environment variable). The default is /workspaces/ma/tools, the path in
+# the original build container, where `. /workspaces/ma/tools/env.sh` set up
+# the shell. tools/check_windows_build.sh runs this build with the Homebrew
+# mingw-w64 on a Mac.
 # ---------------------------------------------------------------------------
 
 # The game is /MACHINE:I386 and assumes 32-bit long, 4-byte pointers and

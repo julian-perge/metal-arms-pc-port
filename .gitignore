@@ -4,3 +4,7 @@ vssver.scc
 *.pdb
 *.ilk
 *.swp
+/assets
+/.worktrees/
+/build/
+/out/
