@@ -73,6 +73,7 @@
 #include "Ai/AIGameUtils.h"
 #include "Ai/AIBrain.h"
 #include "user_elliott.h"
+#include "framerate60.h"
 
 
 #define _SCOPE_ZOOM_CANCEL_HITPOINT_THRESH			0.1f
@@ -3549,7 +3550,7 @@ void CBot::UpdateIdle( void ) {
 		for (u32 uIndex=0; uIndex<m_nCountIdles;uIndex++) {
 			BotInfo_Idle_t *pIdle = &m_pBotInfo_Idle[uIndex];
 			if (m_fInputIdleTime > pIdle->fIdleMinimumDelay) {
-				if (fmath_RandomChance(pIdle->fIdleProbability)) {
+				if (fmath_RandomChance(framerate60_Chance(pIdle->fIdleProbability))) {
 					// do this idle
 					SetHeadLookInterrupt();
 					m_nCurrentIdle = uIndex;

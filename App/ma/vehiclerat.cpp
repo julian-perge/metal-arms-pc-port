@@ -42,6 +42,7 @@
 #include "eboomer.h"
 
 #include "ProTrack.h"
+#include "framerate60.h"
 
 extern CFPhysicsObject *_pDrivenPhysObj;
 
@@ -1288,6 +1289,7 @@ void CVehicleRat::_UpdateWaterEffects( void )
 		f32 fIntensity = m_fNormSpeedXZ_WS * m_fNormSpeedXZ_WS;
 		FMATH_CLAMP( fSpawnChance, 0.0f, 1.0f );
 		FMATH_CLAMP( fIntensity, 0.0f, 1.0f );
+		fSpawnChance = framerate60_Chance( fSpawnChance );
 		for( nIndex = 0; nIndex < MAX_COL_POINTS; nIndex++ )
 		{
 			if( nIndex == COLPOINT_TURRET_INDEX )
