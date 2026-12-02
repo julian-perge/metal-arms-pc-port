@@ -1235,7 +1235,9 @@ HRESULT _CDirectSound::CreateSoundBuffer( LPCDSBUFFERDESC pDesc, IDirectSoundBuf
 		pBuffer->m_uFrequency = Format.nSamplesPerSec;
 		pBuffer->m_uFrames = pDesc->dwBufferBytes / Format.nBlockAlign;
 		pBuffer->m_uBytes = pBuffer->m_uFrames * Format.nBlockAlign;
-		pBuffer->m_pData = (u8 *)malloc( pBuffer->m_uBytes );
+		// The engine copies the whole wave after Lock(), also when its length is not a whole
+		// number of frames, so the memory has the size that the caller asked for.
+		pBuffer->m_pData = (u8 *)malloc( pDesc->dwBufferBytes > pBuffer->m_uBytes ? pDesc->dwBufferBytes : pBuffer->m_uBytes );
 		if( ! pBuffer->m_pData )
 		{
 			delete pBuffer;

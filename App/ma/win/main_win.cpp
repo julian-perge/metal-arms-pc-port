@@ -271,16 +271,38 @@ static void _CrashSignal( int nSignal, siginfo_t *pInfo, void *pContext )
 	void *apFrames[64];
 	ucontext_t *pUser = (ucontext_t *)pContext;
 	unsigned long long nPC = pUser ? (unsigned long long)pUser->uc_mcontext->__ss.__pc : 0;
-	int nFrames = backtrace( apFrames, 64 );
+	int nFrames = 0;
 	int nLen = snprintf( szLine, sizeof(szLine),
 		"[ma] *** CRASH *** signal %d, fault address %p, pc 0x%llx, image slide 0x%lx\n",
 		nSignal, pInfo ? pInfo->si_addr : NULL, nPC, (unsigned long)_dyld_get_image_vmaddr_slide( 0 ) );
 
+	// The line is written before the frames are read, so that a fault in the frame walk does not lose it.
 	write( STDOUT_FILENO, szLine, (size_t)nLen );
-	backtrace_symbols_fd( apFrames, nFrames, STDOUT_FILENO );
 	if( _pLogFile ) {
 		fflush( _pLogFile );
 		write( fileno( _pLogFile ), szLine, (size_t)nLen );
+	}
+
+	// backtrace() stops where the game stack starts, because that stack is a heap block and
+	// not the stack that the system knows. The frame records are followed by hand instead.
+	if( pUser && ma_window_Contains( (void *)pUser->uc_mcontext->__ss.__fp ) ) {
+		unsigned long long *pFrame = (unsigned long long *)pUser->uc_mcontext->__ss.__fp;
+
+		apFrames[nFrames++] = (void *)nPC;
+		while( nFrames < 64 && !( (unsigned long long)pFrame & 7 ) && ma_window_Contains( pFrame ) && pFrame[1] ) {
+			unsigned long long *pCaller = (unsigned long long *)pFrame[0];
+
+			apFrames[nFrames++] = (void *)pFrame[1];
+			if( pCaller <= pFrame ) {
+				break;
+			}
+			pFrame = pCaller;
+		}
+	} else {
+		nFrames = backtrace( apFrames, 64 );
+	}
+	backtrace_symbols_fd( apFrames, nFrames, STDOUT_FILENO );
+	if( _pLogFile ) {
 		backtrace_symbols_fd( apFrames, nFrames, fileno( _pLogFile ) );
 	}
 
@@ -1772,7 +1794,11 @@ int main( int nArgCount, char **apszArg )
 		if( i > 1 ) {
 			strncat( szCmdLine, " ", sizeof(szCmdLine) - strlen( szCmdLine ) - 1 );
 		}
+		// An argument with a space gets quotes, which the command line parsers of the game read.
+		const char *pszQuote = strchr( apszArg[i], ' ' ) ? "\"" : "";
+		strncat( szCmdLine, pszQuote, sizeof(szCmdLine) - strlen( szCmdLine ) - 1 );
 		strncat( szCmdLine, apszArg[i], sizeof(szCmdLine) - strlen( szCmdLine ) - 1 );
+		strncat( szCmdLine, pszQuote, sizeof(szCmdLine) - strlen( szCmdLine ) - 1 );
 	}
 
 	// DXVK reads these when the Direct3D object is created. It must draw into the SDL window,
