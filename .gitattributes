@@ -1,2 +1,4 @@
-# Every text file is stored and checked out with LF line endings.
+# Every text file is stored with LF line endings, and every text file except a batch file is checked out with LF.
 * text=auto eol=lf
+# cmd.exe can miss a label in a batch file that has LF line endings, so batch files are checked out with CRLF.
+*.bat text eol=crlf
