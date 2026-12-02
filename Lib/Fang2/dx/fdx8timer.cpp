@@ -29,8 +29,9 @@
 
 // CFTimer reads the performance counter on Windows, as it does on the Xbox. It read the low 32 bits of
 // RDTSC before, with the RDTSC rate in its u32 frequency: on a CPU above 4.29 GHz that rate wraps and
-// every reading is many times too long. The macOS build reads the performance counter through
-// _RDTSC32(), so it keeps that path.
+// every reading is many times too long. The low 32 bits of the performance counter wrap after about
+// 429 s at 10 MHz, so a CFTimer interval longer than that reads too short. The macOS build reads the
+// performance counter through _RDTSC32(), so it keeps that path.
 #if !defined(__APPLE__)
 	#define _CFTIMER_USES_QPC				TRUE
 #else
