@@ -743,6 +743,39 @@ BOOL game_Work( void ) {
 		}
 	}
 
+	// MA_BOT_TRACE=1 logs the game time and the world position of each bot in the world, on the first frame
+	// in each 1/20 s of game time, so that runs at different frame rates log at about the same times. Compare
+	// paths by the logged time t: a frame can come late in its 1/20 s, a frame rate below 20 fps logs fewer
+	// lines, and a checkpoint restore sets the game time back. A bot that a player controls has the name
+	// "player".
+	{
+		static s32 _nBotTrace = -1;
+		static s32 _nBotTraceStep = -1;
+
+		if( _nBotTrace < 0 ) {
+			const char *pszBotTrace = getenv( "MA_BOT_TRACE" );
+			_nBotTrace = ( pszBotTrace && pszBotTrace[0] == '1' ) ? 1 : 0;
+		}
+		if( _nBotTrace ) {
+			const f32 fGameSecs = (f32)FLoop_nTotalLoopTicks * FLoop_fSecsPerTick;
+			const s32 nStep = (s32)( fGameSecs * 20.0f );
+
+			if( nStep != _nBotTraceStep ) {
+				_nBotTraceStep = nStep;
+
+				for( CEntity *pEntity = CEntity::InWorldList_GetHead(); pEntity; pEntity = pEntity->InWorldList_GetNext() ) {
+					if( !( pEntity->TypeBits() & ENTITY_BIT_BOT ) ) {
+						continue;
+					}
+					const CFVec3A *pPos = &pEntity->MtxToWorld()->m_vPos;
+					cchar *pszName = ( (CBot *)pEntity )->IsPlayerBot() ? "player" : ( pEntity->Name() ? pEntity->Name() : "-" );
+					DEVPRINTF( "[ma] bot frame=%u t=%.4f name=%s x=%.3f y=%.3f z=%.3f\n", FVid_nFrameCounter, fGameSecs,
+						pszName, pPos->x, pPos->y, pPos->z );
+				}
+			}
+		}
+	}
+
 #if FANG_PLATFORM_WIN
 	CBot::m_bAllowPlayerDeath = gameloop_GetPlayerDeath();
 #endif

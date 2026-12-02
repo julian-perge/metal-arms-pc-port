@@ -218,7 +218,8 @@ launch mode other than `play`.
 
 The checks use these environment switches: `MA_MUTE=1`, `MA_LOG=<file>`,
 `MA_CAPTURE_DIR=<folder>` with `MA_CAPTURE_EVERY=<frames>`,
-`MA_PAD_SCRIPT=<file>`, `MA_VIRTUAL_PAD=<file>` and `MA_POS_TRACE=1`.
+`MA_PAD_SCRIPT=<file>`, `MA_VIRTUAL_PAD=<file>`, `MA_POS_TRACE=1`,
+`MA_GROUND_TRACE=1` and `MA_BOT_TRACE=1`.
 `tools/macos_drive.py` describes each one.
 
 The Windows build reads the same switches except `MA_MUTE`, so a test run on
