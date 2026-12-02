@@ -2994,26 +2994,6 @@ void CVehicleRat::MoveVehicle( void )
 			m_eRatState = VEHICLERAT_STATE_START_UPSIDE_DOWN;
 		}
 	}
-#if !FANG_PRODUCTION_BUILD
-	else
-	{
-#if 0
-		// "sink" test
-		if( m_bControls_Jump )
-		{
-			const CFVec3A *pPos = m_PhysObj.GetPosition();
-			m_PhysObj.SetPosition( pPos->x, pPos->y -3.5f, pPos->z );
-		}
-#else
-		// allow driver to "jump" the vehicle
-		vPoint.Set( 0.0f, 0.0f, 0.0f );
-//		vPoint.Set( m_MtxToWorld.m_vRight );
-//		vPoint.Mul( 4.0f );
-		vForce.Set( 0.0f, m_bControls_Jump * _JUMP_FORCE, 0.0f );
-		m_PhysObj.ApplyForce( &vForce, &vPoint );
-#endif
-	}
-#endif
 
 	// Scale physics object damping based on velocity and applied force.
 	// Reduces "drifting".  Momentum clamping is used to remove remaining drift

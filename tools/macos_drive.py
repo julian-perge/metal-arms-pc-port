@@ -34,6 +34,8 @@ What the game must do for this driver, in every build configuration:
 - "[ma] direct level load" when a level is loaded without the menus.
 - "[ma] cutscene: start '<file>'" when a movie of a level starts, and "[ma] cutscene: end" when
   it ends or the player skips it.
+- MA_CUTSCENE_SKIP=1: let START skip a movie of a level on its first play. Without it a movie
+  can be skipped only after it has played once, as in the retail game.
 - "[ma] pause screen: open" when the pause screen opens.
 - Ignore a pad file that it cannot parse. MA_MUTE=1: open no sound device.
 """
@@ -122,7 +124,8 @@ class Game:
         self.log = self.stage / "game.log"
         self.log.write_text("")
         full = {k: v for k, v in os.environ.items() if k not in SCRUBBED}
-        full.update(MA_MUTE="1", MA_LOG=str(self.log), MA_CAPTURE_DIR=str(self.stage / "cap"), MA_CAPTURE_EVERY="30")
+        full.update(MA_MUTE="1", MA_LOG=str(self.log), MA_CAPTURE_DIR=str(self.stage / "cap"), MA_CAPTURE_EVERY="30",
+                    MA_CUTSCENE_SKIP="1")
         full.update(env)
         self.out = open(self.stage / "stdout.log", "w")
         self.proc = subprocess.Popen([str(self.stage / binary.name), "play"], cwd=self.stage, env=full,
