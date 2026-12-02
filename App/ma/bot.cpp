@@ -4007,6 +4007,11 @@ void CBot::HandleCollision( void ) {
 	f32 fSnapToSurfaceDist;
 	if ( bIsOnGround ) {
 		fSnapToSurfaceDist = __GROUND_STICKY_HACKY * FLoop_fPreviousLoopSecs; 
+
+		// A foot contact leaves the bot 0.026 ft above the floor. In a frame shorter than about 2.6 ms
+		// this pull would not reach the floor, and the bot would be in the air with no ground braking
+		// and no jump. The pull is never shorter than in a frame of 60 fps, the rate of the Xbox.
+		FMATH_CLAMPMIN( fSnapToSurfaceDist, __GROUND_STICKY_HACKY * ( 1.0f / 60.0f ) );
 	} else {
 		fSnapToSurfaceDist = 0.f; 
 	}
