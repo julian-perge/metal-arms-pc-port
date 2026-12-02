@@ -125,8 +125,8 @@ first, then the stored `[Paths] MasterFile`, then the old flat
 | `autorun` | Development mode, boot straight in (the behavior of the original PC build) |
 | `mod <folder>` | Force one runtime profile and enable mod loading for this run (testing; `-mod=...` also works) |
 
-Retail mode never writes a log file, ignores the dev-only debug options, and
-starts clean. A VectoredExceptionHandler crash logger is always active and
+Retail mode writes no log file unless the `MA_LOG` test switch names one (see
+"Test switches" below), ignores the dev-only debug options, and starts clean. A VectoredExceptionHandler crash logger is always active and
 writes a backtrace next to the exe on a hard crash.
 
 Public releases ship a stripped `ma_win.exe` (about 7 MB; the unstripped build
@@ -214,10 +214,19 @@ checks run with `MA_MUTE=1` and open no audio device), play past the first
 seconds of the first level, saves, multiplayer, fullscreen, mods, and every
 launch mode other than `play`.
 
-The checks use these environment switches of the macOS build: `MA_MUTE=1`,
-`MA_LOG=<file>`, `MA_CAPTURE_DIR=<folder>` with `MA_CAPTURE_EVERY=<frames>`,
+### Test switches
+
+The checks use these environment switches: `MA_MUTE=1`, `MA_LOG=<file>`,
+`MA_CAPTURE_DIR=<folder>` with `MA_CAPTURE_EVERY=<frames>`,
 `MA_PAD_SCRIPT=<file>`, `MA_VIRTUAL_PAD=<file>` and `MA_POS_TRACE=1`.
 `tools/macos_drive.py` describes each one.
+
+The Windows build reads the same switches except `MA_MUTE`, so a test run on
+Windows can drive the game and read its frames and its log in the same way.
+Two differences on Windows: `MA_VIRTUAL_PAD` adds no gamepad device, because
+the state in the file takes the place of the pad of port 0; and
+`MA_CAPTURE_DIR` writes no picture while MSAA is on, because a multisampled
+back buffer cannot be read.
 
 `tools/check_windows_build.sh` cross-compiles `ma_win.exe` on the Mac with
 mingw-w64. It proves that the Windows build still compiles and links. It does
