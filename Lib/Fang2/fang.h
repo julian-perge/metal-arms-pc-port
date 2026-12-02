@@ -329,6 +329,19 @@
 #include "fangtypes.h"
 #include "fangmacros.h"
 
+// The engine keeps pointers in u32 and s32 values (handles, script cells, pointer fields of
+// loaded files). fang_Ptr() turns such a value back into a pointer, and every cast from a
+// 32-bit integer to a pointer goes through it.
+// In the 64-bit macOS build all engine memory, the program image and the stacks lie between
+// 4 GB and 8 GB (see compat/macos/ma_window.cpp), so a pointer is 0x100000000 plus its low
+// 32 bits, and the value 0 stays the null pointer.
+#if defined(__LP64__)
+	#define FANG_PTR_WINDOW_BASE	0x100000000ull
+	static inline void *fang_Ptr( u32 nLowBits ) { return nLowBits ? (void *)( FANG_PTR_WINDOW_BASE | nLowBits ) : (void *)0; }
+#else
+	#define fang_Ptr( nValue )		( (void *)(nValue) )
+#endif
+
 //------------------------------------------------------------------------------------------------
 // Function inlining:
 

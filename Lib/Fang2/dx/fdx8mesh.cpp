@@ -949,7 +949,7 @@ static void _TEMPMatProbe( const char *pPass, const char *pName, s32 nMatIdx, FM
 		DEVPRINTF( "[ma] TEMP matprobe f%u %s %s mat=%d lsh=%u ssh=%u spsh=%u mflags=0x%04x dbias=%u ps=%p t0=%s t0wh=%ux%u | ab=%u s=%u d=%u at=%u af=%u aref=%u z=%u zw=%u cull=%u atten=%d\r\n",
 			(unsigned)FVid_nFrameCounter, pPass, pName, (int)nMatIdx,
 			(unsigned)pMtl->nLightShaderIdx, (unsigned)pMtl->nSurfaceShaderIdx, (unsigned)pMtl->nSpecularShaderIdx,
-			(unsigned)pMtl->nMtlFlags, (unsigned)pMtl->nDepthBiasLevel, (void *)nPS,
+			(unsigned)pMtl->nMtlFlags, (unsigned)pMtl->nDepthBiasLevel, (void *)fang_Ptr( nPS ),
 			pT0 ? ( pT0Name ? pT0Name : "<NOT-IN-REGISTRY>" ) : "<NULL>", nW0, nH0,
 			nAb, nS, nD, nAt, nAf, nAre, nZ, nZw, nCull,
 			( fsh_GetAttenMap() != NULL ) ? 1 : 0 );
@@ -1185,7 +1185,7 @@ static void _TEMPMDLog( const char *pPass, char cBranch, const void *pKey, const
 	D3DMATRIX Wm;
 	//R49: per-material dedupe key so every material of a mesh samples the
 	//pass (the old key collapsed multiple materials into one 600f sample).
-	if ( _TEMPMDSeen( (const void *)( (u32)(UINT_PTR)pKey ^ (u32)nMatIdx ), cBranch ) ) { return; }
+	if ( _TEMPMDSeen( (const void *)fang_Ptr( ( (u32)(UINT_PTR)pKey ^ (u32)nMatIdx ) ), cBranch ) ) { return; }
 
 	//R50: fixture-coords lockon -- the user pinned three fixtures with the
 	//debug cam: platform missing its floor in front of the elevator
