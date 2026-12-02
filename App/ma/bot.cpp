@@ -4008,9 +4008,13 @@ void CBot::HandleCollision( void ) {
 	if ( bIsOnGround ) {
 		fSnapToSurfaceDist = __GROUND_STICKY_HACKY * FLoop_fPreviousLoopSecs; 
 
-		// A foot contact leaves the bot 0.026 ft above the floor. In a frame shorter than about 2.6 ms
-		// this pull would not reach the floor, and the bot would be in the air with no ground braking
-		// and no jump. The pull is never shorter than in a frame of 60 fps, the rate of the Xbox.
+		// A foot contact leaves the bot 0.026 ft above the floor (the 0.025 and 0.001 further down). In a
+		// frame shorter than about 2.6 ms this pull does not cross that gap, and the bot is in the air with
+		// no ground braking and no jump. So the pull is never shorter than in a frame of 60 fps, the Xbox
+		// frame rate. Above 60 fps the bot then holds to steeper downhill slopes than at 60 fps. A pull of
+		// the gap plus a fixed fall rate keeps the 60 fps slope limit, but it does not pull the bot down
+		// small steps that a 60 fps frame does: tools/check_macos.sh slide measured 12 frames in the air
+		// on its walk with it and none with this limit.
 		FMATH_CLAMPMIN( fSnapToSurfaceDist, __GROUND_STICKY_HACKY * ( 1.0f / 60.0f ) );
 	} else {
 		fSnapToSurfaceDist = 0.f; 

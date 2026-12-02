@@ -594,7 +594,8 @@ def slide_run(args, name, cap, report):
 
 def slide(args):
     """Measures the slide twice: with the default frame rate cap of 60, and with no cap."""
-    drop_old(args.evidence, ["slide.txt", "slide.log", "slide-60.log", "slide-uncapped.log", "slide-NORMAL.log"])
+    drop_old(args.evidence, ["slide.txt", "slide.log", "slide-60.log", "slide-uncapped.log"]
+             + [f"slide-{kind}.log" for kind in SURFACE_NAMES])
     report = []
     try:
         for name, cap in (("60", 60), ("uncapped", 0)):
