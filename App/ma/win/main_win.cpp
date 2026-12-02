@@ -1365,7 +1365,15 @@ static BOOL _ShowStartupDialog( void )
 
 static void _GameloopExitFunction( void )
 {
+#if defined(__APPLE__)
 	gameloop_End();
+#else
+	// _GameTerm calls this on the game thread. gameloop_End waits there until the
+	// game thread stops, so the game thread waited for itself and the process
+	// never exited after Quit Game. WM_QUIT ends the message loop of
+	// CGameThread::Run, which then clears the flag that _RunGame waits on.
+	PostQuitMessage( 0 );
+#endif
 }
 
 static void _GameloopMinimizeFunction( void )
