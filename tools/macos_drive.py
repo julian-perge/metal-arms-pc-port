@@ -542,12 +542,17 @@ def slide(args):
              f"in the air; frames of {PROBE_MIN_SECS * 1000:.1f} ms or more: {len(frames) - len(short)}, of which "
              f"{sum(f[2] for f in frames if f[1] >= PROBE_MIN_SECS)} in the air")
         stand = stop[stopped_at:] if stopped_at is not None and stopped_at < len(stop) - 1 else []
+        stand_rise = (max(f[6] for f in stand) - min(f[6] for f in stand)) if stand else 0.0
         if stand:
-            stand_rise = max(f[6] for f in stand) - min(f[6] for f in stand)
             tell(f"  standing still after the stop: {sum(f[2] for f in stand)} of {len(stand)} frames in the air, "
                  f"height change {stand_rise:.2f} feet")
+        # The stop on a slope is not flat ground, but the time Glitch stands still after it can be.
         stop_rise = max(f[6] for f in stop) - min(f[6] for f in stop)
-        flat_parts = ([walk] if flat else []) + ([stop] if stop_rise <= FLAT_MAX_RISE else [])
+        flat_parts = [walk] if flat else []
+        if stop_rise <= FLAT_MAX_RISE:
+            flat_parts.append(stop)
+        elif stand and stand_rise <= FLAT_MAX_RISE:
+            flat_parts.append(stand)
         runs = short_runs = 0
         for part in flat_parts:
             for i, f in enumerate(part):
@@ -576,7 +581,9 @@ def slide(args):
         if slippery:
             tell(f"  result: the numbers support the collision-data guess: the floor reads SLIPPERY on "
                  f"{slippery} frames")
-        if not runs and not slippery:
+        if not flat_parts and not slippery:
+            tell("  result: no part of the run was on flat ground, so the frame-rate guess cannot be judged")
+        elif not runs and not slippery:
             tell("  result: the numbers support neither guess: Glitch stayed on the ground and the floor is not SLIPPERY")
         tell("PASS: slide measured")
         return 0
