@@ -442,9 +442,14 @@ void *fdx8vb_Lock( FDX8VB_t *pVB, u32 nStartVtxIndex, u32 nVtxCount ) {
 	}
 
 	pVB->bLocked = TRUE;
-	pVB->pLockBuf = (void *)pnLockedDestBuf;
 
-	return pVB->pLockBuf;
+	// Nothing reads pLockBuf. A 64-bit build leaves it empty, because the 4-byte field would
+	// need a new table number for each locked address (see FPTR32 in fang.h).
+#if !defined(__LP64__)
+	pVB->pLockBuf = (void *)pnLockedDestBuf;
+#endif
+
+	return (void *)pnLockedDestBuf;
 }
 
 void *fdx8vb_LockEntireVB( FDX8VB_t *pVB ) {
@@ -633,7 +638,7 @@ static void _PostReset( void ) {
 			#endif
 
 			// Re-create the VB...
-			// pDXVB and pLockBuf can be 4-byte fields (see FPTR32), so Direct3D writes to locals first.
+			// pDXVB can be a 4-byte field (see FPTR32), so Direct3D writes to a local first.
 			IDirect3DVertexBuffer8 *pNewDXVB = NULL;
 			FDX8_pDev->CreateVertexBuffer(
 						pVB->nBytesPerVertex * pVB->nVtxCount,
@@ -648,7 +653,9 @@ static void _PostReset( void ) {
 			if( pVB->bLocked ) {
 				BYTE *pNewLockBuf = NULL;
 				pVB->pDXVB->Lock( pVB->nLockOffset, pVB->nLockBytes, &pNewLockBuf, D3DLOCK_NOOVERWRITE );
+#if !defined(__LP64__)
 				pVB->pLockBuf = pNewLockBuf;
+#endif
 			}
 		}
 	}

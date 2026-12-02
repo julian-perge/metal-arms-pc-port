@@ -674,7 +674,7 @@ BOOL fgamedata_GetTableData( FGameDataTableHandle_t hTableHandle,
 				fgamedata_GetTableName(hTableHandle), (int)nFieldIndex,
 				(unsigned) pField->nDataType, (unsigned) pEntry->GetDataType(),
 				( ( pField->nDataType == FDATA_GAMEFILE_DATA_TYPE_STRING ) && pField->pszValue ) ? ", retail value: " : "",
-				( ( pField->nDataType == FDATA_GAMEFILE_DATA_TYPE_STRING ) && pField->pszValue ) ? pField->pszValue : "" );			return FALSE;
+				( ( pField->nDataType == FDATA_GAMEFILE_DATA_TYPE_STRING ) && pField->pszValue ) ? (cchar *)pField->pszValue : "" );			return FALSE;
 		}
 		
 		// calculate the number of bytes needed to store the requested data
@@ -943,9 +943,10 @@ static inline u32 _PointerBytes( const FGameData_TableEntry_t *pEntry ) {
 
 // Returns the alignment of the structure member that a vocabulary entry fills. The reader
 // writes the members one after the other. In the 64-bit build the compiler puts padding in
-// front of an 8-byte pointer member, and the reader must skip the same padding. All other
-// members are 4 bytes wide or character arrays, as in the 32-bit build, where no member has
-// padding in front of it.
+// front of an 8-byte pointer member, and the reader must skip the same padding. The compiler
+// also pads in front of a nested structure that holds a pointer and behind it, and the
+// vocabulary marks those members with FGAMEDATA_FLAGS_MEMBER_AT_POINTER_ALIGNMENT. The 32-bit
+// build has no padding in front of any member.
 static inline u32 _EntryAlignment( const FGameData_TableEntry_t *pEntry ) {
 #if defined(__LP64__)
 	const u32 nPointerFlags = FGAMEDATA_FLAGS_STRING_PTR_ONLY | FGAMEDATA_FLAGS_STRING_PTR_TO_MAIN_STR_TBL |
@@ -956,6 +957,9 @@ static inline u32 _EntryAlignment( const FGameData_TableEntry_t *pEntry ) {
 							  FGAMEDATA_FLAGS_STRING_TO_ARMOR_PROFILE | FGAMEDATA_FLAGS_STRING_TO_DECAL_DEF;
 	u8 nDataType = pEntry->GetDataType();
 
+	if( pEntry->nFlags & FGAMEDATA_FLAGS_MEMBER_AT_POINTER_ALIGNMENT ) {
+		return sizeof( void * );
+	}
 	if( ( nDataType == FGAMEDATA_VAR_TYPE_STRING || nDataType == FGAMEDATA_VAR_TYPE_WIDESTRING ) &&
 		( pEntry->nFlags & nPointerFlags ) && pEntry->nBytesForData == sizeof( void * ) ) {
 		return sizeof( void * );
@@ -983,6 +987,18 @@ static u32 _ComputeBytesNeededForEntry( FDataGamFile_Field_t *pField, const FGam
 			// we only need a char *
 			return _PointerBytes( pEntry );
 		}
+
+#if defined(__LP64__)
+		// _CopyField() stores a full pointer for these flags. An entry that declares fewer
+		// bytes must fail the read here, because the store would run into the next member.
+		if( pEntry->nFlags & ( FGAMEDATA_FLAGS_STRING_TO_TEXDEF | FGAMEDATA_FLAGS_STRING_TO_MESH |
+							   FGAMEDATA_FLAGS_STRING_TO_DEBRIS_GROUP | FGAMEDATA_FLAGS_STRING_TO_DEBRIS_MESH_SET |
+							   FGAMEDATA_FLAGS_STRING_TO_EXPLODE_GROUP | FGAMEDATA_FLAGS_STRING_PTR_TO_FPART_HANDLE |
+							   FGAMEDATA_FLAGS_STRING_TO_SOUND_GROUP | FGAMEDATA_FLAGS_STRING_TO_DAMAGE_PROFILE |
+							   FGAMEDATA_FLAGS_STRING_TO_ARMOR_PROFILE | FGAMEDATA_FLAGS_STRING_TO_DECAL_DEF ) ) {
+			return sizeof( void * );
+		}
+#endif
 		
 		if( !(pEntry->nFlags & FGAMEDATA_FLAGS_STRING_FAIL_ON_OVERFLOW) ) {
 			// truncate to pEntry->nBytesForData
@@ -1417,7 +1433,7 @@ static FGameDataFileHandle_t _LoadFieldStringCsvFile( FDataGamFile_Table_t *pTab
 
 	// pField must point to a string
 	if( pField->nDataType != FDATA_GAMEFILE_DATA_TYPE_STRING ) {
-		DEVPRINTF( "fgamedata::_LoadFieldStringCsvFile(): Field [%d] of the table named '%s' is not a string so no file could be loaded.\n", nFieldIndex, pTable->pszKeyString );
+		DEVPRINTF( "fgamedata::_LoadFieldStringCsvFile(): Field [%d] of the table named '%s' is not a string so no file could be loaded.\n", nFieldIndex, (cchar *)pTable->pszKeyString );
 		return FGAMEDATA_INVALID_FILE_HANDLE;
 	}
 	// get the header to determine where to load this file
@@ -1437,7 +1453,7 @@ static FGameDataFileHandle_t _LoadFieldStringCsvFile( FDataGamFile_Table_t *pTab
 		cchar *pszFilename = fgamedata_GetFileNameFromTableHandle( _TP_2_TH( pTable ) );
 
 		DEVPRINTF( "fgamedata::_LoadFieldStringCsvFile(): Could not load file '%s', as referenced in file '%s', table '%s', field [%d].\n",
-				   pField->pszValue, pszFilename ? pszFilename : "unknown", pTable->pszKeyString, nFieldIndex );
+				   (cchar *)pField->pszValue, pszFilename ? pszFilename : "unknown", (cchar *)pTable->pszKeyString, nFieldIndex );
 	}
 	
 	return hFile;

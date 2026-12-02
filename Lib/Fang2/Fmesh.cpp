@@ -856,7 +856,7 @@ void CFMeshInst::SetLightmaps( FPTR32( cchar ) *pLightMapNameArray, const u16 *a
 //			FTexDef_t *pTexDef = (FTexDef_t *)fresload_Load( FTEX_RESNAME, pLightMapNameArray[i] );
 			if ( pTexDef == NULL )
 			{
-				DEVPRINTF( "fshaders::_FixupShTexInst() - Could not load lightmap texture '%s' for object '%s'. Removing static lighting.\n", pLightMapNameArray[i], m_pMesh->szName );
+				DEVPRINTF( "fshaders::_FixupShTexInst() - Could not load lightmap texture '%s' for object '%s'. Removing static lighting.\n", (cchar *)pLightMapNameArray[i], m_pMesh->szName );
 				goto __LOADFAILED;
 			}
 			(*pLightmapRegister) = (u32)fres_AllocAndZero( sizeof( FShTexInst_t ) );
