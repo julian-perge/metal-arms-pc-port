@@ -269,9 +269,7 @@ static BOOL _CheckDepthStencilFormat( UINT nD3DAdapterIndex, D3DDEVTYPE DevType,
 static D3DMULTISAMPLE_TYPE _GetMultiSampleType( const _AdapterInfo_t *pAdapterInfo, const _VidModeInfo_t *pVidModeInfo, f32 *pfUnitFSAA );
 static DWORD _ComputePresentationInterval( u32 *pnSwapInterval, const D3DCAPS8 *pCaps );
 static BOOL _SwapBuffers( void );
-#if defined(__APPLE__)
 static void _CaptureFrame( void );
-#endif
 static BOOL _CreateWindow( void );
 static void _DestroyWindow( void );
 static s32  _FindWindowCallbackFunction( FDX8VidWindowCallback_t *pFcnWindowCallback );
@@ -2385,9 +2383,7 @@ static DWORD _ComputePresentationInterval( u32 *pnSwapInterval, const D3DCAPS8 *
 // processing.
 static BOOL _SwapBuffers( void ) 
 {
-#if defined(__APPLE__)
 	_CaptureFrame();
-#endif
 	FDX8_nFrameDrawCalls = 0;
 	FDX8_nFrameTriangles = 0;
 
@@ -2470,10 +2466,11 @@ static BOOL _SwapBuffers( void )
 }
 
 
-#if defined(__APPLE__)
-// Writes the back buffer to a picture file for tools/check_macos.sh, which cannot take a
-// screenshot on an unattended Mac. MA_CAPTURE_DIR names the folder and MA_CAPTURE_EVERY the
-// number of frames between two pictures. The log line follows the closed file, so that the
+// Writes the back buffer to a picture file, so that tools/check_macos.sh and test runs on
+// Windows need no screen recording. MA_CAPTURE_DIR names the folder and MA_CAPTURE_EVERY the
+// number of frames between two pictures. On Windows the back buffer can be read only when
+// multisampling is off (see R139 in _CreateWindow), so with MSAA on the capture logs one line
+// and writes no picture. The log line follows the closed file, so that the
 // check never opens a picture that is still being written. Only the newest pictures stay on
 // the disk, because a run through the menus into a level writes several hundred of them.
 #define _CAPTURE_FILES_KEPT		16
@@ -2569,6 +2566,11 @@ static void _CaptureFrame( void )
 	if( pFile == NULL ) {
 		return;
 	}
+#if !defined(__APPLE__)
+	// rename does not replace a file on Windows, so a picture of an earlier run with the same
+	// frame number is removed first.
+	remove( szPath );
+#endif
 	if( fclose( pFile ) != 0 || !bWritten || rename( szTempPath, szPath ) != 0 ) {
 		remove( szTempPath );
 		return;
@@ -2584,7 +2586,6 @@ static void _CaptureFrame( void )
 
 	DEVPRINTF( "[ma] capture frame=%u draws=%u tris=%u file=%s\n", nFrame, FDX8_nFrameDrawCalls, FDX8_nFrameTriangles, szName );
 }
-#endif
 
 
 #if FANG_PLATFORM_XB
