@@ -12,7 +12,8 @@
 # level  The game is walked with scripted pad input from the `play` launch mode through the
 #        menus into the first campaign level. The game's own log must name the loaded level,
 #        the frame must have the draw calls of a 3D scene, and it must be lit. The frame goes
-#        to <evidence>/level.png. A direct level load does not count.
+#        to <evidence>/level.png. A direct level load does not count. The largest checkpoint save
+#        must leave at least 25 percent room in the checkpoint stream.
 # pad    A stick state sent through an SDL virtual gamepad must move Glitch in the level: his
 #        world position from the game's log changes while the stick is held, and stays the
 #        same in a second run with no input.

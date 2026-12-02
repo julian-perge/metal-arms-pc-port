@@ -35,6 +35,7 @@ What the game must do for this driver, in every build configuration:
 - MA_BOT_TRACE=1: log "[ma] bot frame=<n> t=<game seconds> name= x= y= z=" for each bot in the world,
   on the first frame in each 1/20 s of game time. The bot of a player has the name "player".
 - "[ma] direct level load" when a level is loaded without the menus.
+- "[ma] checkpoint: the largest save so far used <n> of <size> bytes" when a checkpoint save is the largest so far.
 - "[ma] cutscene: start '<file>'" when a movie of a level starts, and "[ma] cutscene: end" when
   it ends or the player skips it.
 - MA_CUTSCENE_SKIP=1: let START skip a movie of a level on its first play. Without it a movie
@@ -105,6 +106,8 @@ VPAD_NAME = "Metal Arms virtual pad"
 CRASH_RE = re.compile(r"\*\*\* CRASH \*\*\*|^\[ma\] (crash|fatal)|fang_Startup FAILED|_GameInit: FAILED"
                       r"|gameloop_Start returned 0|FANG ASSERT|Switching to Directory Mode", re.M | re.I)
 DIRECT_LOAD_RE = re.compile(r"^\[ma\] direct level load", re.M)
+CHECKPOINT_RE = re.compile(r"^\[ma\] checkpoint: the largest save so far used (\d+) of (\d+) bytes", re.M)
+CHECKPOINT_MIN_ROOM = 0.25  # share of the used bytes that _CHECKPOINT_STREAM_SIZE (Lib/Fang2/FCheckPoint.cpp) must hold beyond them
 PAUSE_MARK = "[ma] pause screen: open"
 CUTSCENE_RE = re.compile(r"^\[ma\] cutscene: (start|end)", re.M)
 # Switches from the caller's shell that would press buttons or change the route or the data on their own.
@@ -377,6 +380,16 @@ def level(args):
             say("FAIL: the level frame is dark or flat")
             return 1
         say("PASS: the level frame is lit")
+        saves = CHECKPOINT_RE.findall(game.text())
+        if not saves:
+            say("FAIL: the game logged no checkpoint save in the level")
+            return 1
+        used, size = (int(n) for n in saves[-1])
+        room = size / used - 1
+        if room < CHECKPOINT_MIN_ROOM:
+            say(f"FAIL: the largest checkpoint save used {used} of {size} bytes, {room:.0%} room (at least {CHECKPOINT_MIN_ROOM:.0%})")
+            return 1
+        say(f"PASS: the largest checkpoint save used {used} of {size} bytes, {room:.0%} room")
         return 0
     finally:
         keep_log(game, args.evidence, "level.log")
