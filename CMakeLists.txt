@@ -2,8 +2,8 @@ cmake_minimum_required(VERSION 3.20)
 project(ma C CXX)
 
 # ---------------------------------------------------------------------------
-# This rebuilds the original Metal Arms Windows target (App/ma/win/ma_win.vcproj)
-# with mingw-w64 instead of Visual Studio .NET 2003.
+# This builds the Metal Arms Windows target with mingw-w64. The source lists are in
+# cmake/sources_*.cmake. The Visual Studio .NET 2003 projects are not in the repo.
 #
 #   cmake -S . -B ../build -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-mingw-i686.cmake
 #   cmake --build ../build -j8
@@ -25,9 +25,10 @@ if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
 endif()
 
 # _FANGDEF_WINGC selects GameCube alignment and disables the SSE paths in
-# fmath_vec/fangalign. The original vcproj files were inconsistent: the
-# fang2win Debug library was built WITH it while ma_win was built WITHOUT it,
-# which is an ABI hazard since those macros change struct layout. Keep one
+# fmath_vec/fangalign. The original Visual Studio projects were inconsistent: the
+# GCDebug and GCRelease configurations of fang2win were built WITH it while no
+# configuration of ma_win had it, which is an ABI hazard since those macros
+# change struct layout. Keep one
 # setting across every target here; default off matches retail semantics.
 option(MA_WINGC "GameCube alignment, no SSE (must match across all targets)" OFF)
 
@@ -41,7 +42,7 @@ if(NOT MA_BINK_BACKEND MATCHES "^(external|internal)$")
   message(FATAL_ERROR "MA_BINK_BACKEND must be external or internal, got '${MA_BINK_BACKEND}'")
 endif()
 
-# The MFC debug shell is excluded (see cmake/gen_sources.py). Without this the
+# The MFC debug shell is excluded (see cmake/sources_ma_win.cmake). Without this the
 # build still tries to link the asset browser and vidmode picker.
 option(MA_BUILD_SHELL "Build the MFC debug shell (requires MSVC; mingw cannot)" OFF)
 
@@ -122,8 +123,8 @@ target_compile_options(smallamx PRIVATE -include stdint.h)
 # Fang2 -- engine core plus the D3D8 renderer.
 # ---------------------------------------------------------------------------
 # compat/mfc.cpp implements the CWinThread subset fdx8loop.cpp uses. It is
-# listed here rather than in cmake/sources_fang2win.cmake because that file is
-# generated from the .vcproj by cmake/gen_sources.py and must stay in sync.
+# listed here rather than in cmake/sources_fang2win.cmake because it is not an
+# engine file.
 # compat/d3dx8_compat.cpp supplies the D3DX8 entry points mingw does not have
 # (D3DXLoadSurfaceFromMemory, D3DXCreateCubeTexture).
 add_library(fang2win STATIC ${FANG2WIN_SOURCES}
@@ -184,7 +185,7 @@ endif()
 # ---------------------------------------------------------------------------
 # ma_win -- the game.
 # ---------------------------------------------------------------------------
-# App/ma/win/main_win.cpp is not in the original .vcproj: the retail PC build
+# App/ma/win/main_win.cpp is not an original game file: the retail PC build
 # got its entry point from MFC (CMa_winApp in App/ma/win/ma_win.cpp, excluded
 # below as it needs real MFC). main_win.cpp supplies a plain WinMain that runs
 # the same fang_Init/Fang_ConfigDefs/fang_Startup/gameloop_Start sequence.
