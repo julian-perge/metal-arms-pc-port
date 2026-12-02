@@ -187,6 +187,17 @@ Run:
    beside it (a symbolic link works).
 3. Start it from that folder with the `play` launch mode: `./metalarms play`.
 
+The checks ran it in a window of 1280x960, set by a `ma_win.ini` beside the
+program:
+
+```
+[Video]
+Width=1280
+Height=960
+ColorBits=32
+Fullscreen=0
+```
+
 `tools/check_macos.sh` proves what works. It starts the game on `assets/` in
 the repo root, sends pad input through the game's own script hook and through an
 SDL virtual gamepad, and reads the frames and the log that the game writes.
