@@ -1844,7 +1844,15 @@ void CWeaponLaser::ClassHierarchyWork( void ) {
 		// Replenish the energy.
 		m_fRechargeCntDn -= FLoop_fPreviousLoopSecs;
 
-		while(m_fRechargeCntDn <= 0.0f)
+		// The loop below adds fRechargeRate to the countdown until it is above 0. A rate of 0 or less, from
+		// user properties that did not load or from the data, would never end it, so such a rate recharges
+		// nothing and the countdown stays at 0.
+		if( m_aUserProps[m_nUpgradeLevel].fRechargeRate <= 0.0f )
+		{
+			m_fRechargeCntDn = 0.0f;
+		}
+
+		while( ( m_fRechargeCntDn <= 0.0f ) && ( m_aUserProps[m_nUpgradeLevel].fRechargeRate > 0.0f ) )
 		{
 			m_fRechargeCntDn += m_aUserProps[m_nUpgradeLevel].fRechargeRate;			// JUSTIN: Get this from a CSV.
 

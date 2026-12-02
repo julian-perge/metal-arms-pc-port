@@ -4873,6 +4873,11 @@ u32 CBot::NewTrackerCollisionCallback( CFWorldTracker *pTracker ) {
 
 	// If we have a collision, we want to drop a collision into the collision buffer to indicate 
 	// to the requesting bot that he has impacted another bot:
+	// A full buffer has no slot for the impact, and the write below would go past its end. Such an impact
+	// is dropped, as fcoll drops the impacts that do not fit.
+	if( FColl_nImpactCount >= FColl_nMaxCollImpacts ) {
+		return FCOLL_CHECK_CB_DO_NOT_CHECK_TRACKER;
+	}
 	FCollImpact_t *pImpact = &FColl_aImpactBuf[FColl_nImpactCount];
 
 	if ( fDistSq > fTotalRadSq ) {
