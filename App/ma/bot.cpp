@@ -2321,6 +2321,7 @@ void CBot::_ClearDataMembers( void ) {
 	m_pszStickyEntityBoneName = NULL;
 	m_pRecentStickyEntity = NULL;
 	m_nRecentStickyLoopTicks = 0;
+	m_fRecentStickyHeight = 0.0f;
 
 	m_fUnitTorsoTwistBlend = 0.0f;
 	m_fUnitReloadSingleBlend = 0.0f;
@@ -2983,10 +2984,12 @@ void CBot::ApplyVelocityImpulse_WS( const CFVec3A &rVelocityImpulseVec_WS ) {
 }
 
 
-// A jump lets go of the entity the bot stands on. A lift counts every bot that does not stand on it as
-// something in its way, so a jump on a descending lift used to send the lift back up, and some level
-// scripts never send it down again. So a bot counts as riding an entity for fGraceSecs of game time after
-// it last stood on it. A checkpoint restore that turns game time back ends the grace time.
+// A descending lift turns back when a bot below its centre touches its mesh and does not stand on it
+// (CDoorEntity::LiftPathBlockedCallback). A rider who jumps lets go of the lift and is in that spot, so a
+// jump on a descending lift used to send it back up, and some level scripts never send it down again.
+// So a bot still counts as riding an entity for fGraceSecs of game time after it last stood on it, if it is
+// not more than 1 unit lower on the entity than where it stood. A bot that fell off and is now under the
+// lift does not count.
 BOOL CBot::IsRidingEntity( const CEntity *pEntity, f32 fGraceSecs ) const {
 	FASSERT( IsCreated() );
 
@@ -2994,11 +2997,15 @@ BOOL CBot::IsRidingEntity( const CEntity *pEntity, f32 fGraceSecs ) const {
 		return TRUE;
 	}
 
-	if( ( pEntity == NULL ) || ( m_pRecentStickyEntity != pEntity ) || ( FLoop_nTotalLoopTicks < m_nRecentStickyLoopTicks ) ) {
+	if( ( pEntity == NULL ) || ( m_pRecentStickyEntity != pEntity ) ) {
 		return FALSE;
 	}
 
-	return ( (f32)( FLoop_nTotalLoopTicks - m_nRecentStickyLoopTicks ) * FLoop_fSecsPerTick ) <= fGraceSecs;
+	if( ( (f32)( FLoop_nTotalLoopTicks - m_nRecentStickyLoopTicks ) * FLoop_fSecsPerTick ) > fGraceSecs ) {
+		return FALSE;
+	}
+
+	return ( m_MtxToWorld.m_vPos.y - pEntity->MtxToWorld()->m_vPos.y ) >= ( m_fRecentStickyHeight - 1.0f );
 }
 
 
@@ -4699,6 +4706,7 @@ void CBot::HandleCollision( void ) {
 		m_LastStickyEntityPos = m_pStickyEntity->MtxToWorld()->m_vPos;
 		m_pRecentStickyEntity = m_pStickyEntity;
 		m_nRecentStickyLoopTicks = FLoop_nTotalLoopTicks;
+		m_fRecentStickyHeight = MtxToWorld()->m_vPos.y - m_LastStickyEntityPos.y;
 	}
 	if( m_nBotFlags&BOTFLAG_GLUED_TO_PARENT ) {
 		// If we are Glitch and are panicking, this is multiplayer, and we want
@@ -9636,6 +9644,10 @@ void CBot::CheckpointRestore( void )
 	// load base class data
 	FASSERT( m_hSaveData[CFCheckPoint::GetCheckPoint()] != CFCheckPoint::NULL_HANDLE );
 	CEntity::CheckpointRestore();
+
+	// The restore sets the game time back to the save. A lift the bot stood on after the save would count as
+	// ridden again when the game time reaches that stamp (see IsRidingEntity), so the bot forgets it.
+	m_pRecentStickyEntity = NULL;
 
 	// load bot class data.
 	// order must match save order above
