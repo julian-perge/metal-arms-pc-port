@@ -364,6 +364,13 @@ static void _OpenNewGamepads( void )
 			continue;
 		}
 
+		// A check run with MA_VIRTUAL_PAD opens the virtual pad only. A real controller on the
+		// desk would take the first slot, and its stick could move the player during the check.
+		if( _pszVirtualPath && ( panIDs[ nIndex ] != _nVirtualID ) )
+		{
+			continue;
+		}
+
 		poGamepad = SDL_OpenGamepad( panIDs[ nIndex ] );
 		if( !poGamepad )
 		{

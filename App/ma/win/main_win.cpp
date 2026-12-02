@@ -1486,7 +1486,8 @@ static BOOL _RunGame( void )
 		char szLogPath[MAX_PATH] = "";
 		if( GetModuleFileNameA( NULL, szLogPath, MAX_PATH ) ) {
 			char *pDot = strrchr( szLogPath, '.' );
-			if( pDot ) *pDot = '\0';
+			// A dot in a folder name is not the start of a file extension.
+			if( pDot && !strchr( pDot, '\\' ) && !strchr( pDot, '/' ) ) *pDot = '\0';
 			strncat( szLogPath, "_asset_log.txt", MAX_PATH - strlen(szLogPath) - 1 );
 			_Trace( "[ma] asset log    : %s\n", szLogPath );
 			if( !ffile_LogSetFilename( szLogPath ) ) {
