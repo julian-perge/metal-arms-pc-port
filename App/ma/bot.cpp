@@ -478,6 +478,19 @@ BOOL CBotBuilder::InterpretTable( void ) {
 		CEntityParser::Interpret_Flag( &m_uFlags, BOT_BUILDER_INST_CANNOT_BE_RECRUITED, TRUE );
 
 		return TRUE;
+
+	// The retail levels set the next two properties, which this source did not know. The retail
+	// default.xbe reads both into these bits of m_uFlags, and CBot::ClassHierarchyBuilt copies them into
+	// m_nBotFlags2 with the bit values used here.
+	} else if( !fclib_stricmp( CEntityParser::m_pszTableName, "CanBeRecruitedWithoutDataPort" ) ) {
+		CEntityParser::Interpret_Flag( &m_uFlags, BOT_BUILDER_DPORT_NOT_NEEDED_FOR_RECRUITMENT );
+
+		return TRUE;
+
+	} else if( !fclib_stricmp( CEntityParser::m_pszTableName, "DisableVelocityImpulses" ) ) {
+		CEntityParser::Interpret_Flag( &m_uFlags, BOT_BUILDER_NO_VELOCITY_IMPULSES );
+
+		return TRUE;
 	
 	} else if( !fclib_stricmp( CEntityParser::m_pszTableName, "Babble" ) ) {
 		cchar *pszValue;
@@ -2005,6 +2018,10 @@ BOOL CBot::ClassHierarchyBuilt( void ) {
 		FMATH_SETBITMASK( m_nBotFlags2, BOTFLAG2_INST_CANNOT_BE_RECRUITED );
 	}
 
+	if( pBuilder->m_uFlags & CBotBuilder::BOT_BUILDER_NO_VELOCITY_IMPULSES ) {
+		FMATH_SETBITMASK( m_nBotFlags2, BOTFLAG2_NO_VELOCITY_IMPULSES );
+	}
+
 	if( pBuilder->m_uFlags & CBotBuilder::BOT_BUILDER_SHOWS_UP_ON_RADAR ) {
 		FMATH_SETBITMASK( m_nBotFlags2, BOTFLAG2_SHOWS_UP_ON_RADAR );
 	}
@@ -2967,7 +2984,8 @@ void CBot::ApplyVelocityImpulse_WS( const CFVec3A &rVelocityImpulseVec_WS ) {
 BOOL CBot::HandleVelocityImpulses( void ) {
 	if( (m_nBotFlags & BOTFLAG_VELOCITY_IMPULSE_VALID) &&
 		!(m_nBotFlags & BOTFLAG_GLUED_TO_PARENT) &&
-		!IsImmobileOrPending() ) {
+		!IsImmobileOrPending() &&
+		!(m_nBotFlags2 & BOTFLAG2_NO_VELOCITY_IMPULSES) ) {
 		m_Velocity_WS.Add( m_ImpulseVelocity_WS );
 		m_ImpulseVelocity_WS.Zero();
 
