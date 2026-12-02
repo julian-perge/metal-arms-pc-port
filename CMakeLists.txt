@@ -18,7 +18,16 @@ project(ma C CXX)
 # The game is /MACHINE:I386 and assumes 32-bit long, 4-byte pointers and
 # PowerPC-flavoured alignment. A 64-bit target would introduce silent type bugs,
 # so refuse it outright rather than let it look like it works.
-if(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
+#
+# The macOS build is the one exception. It is arm64 only, keeps every structure
+# that comes from the disc data at its 32-bit layout, and builds the target
+# "metalarms" (see ./build.sh and the README section "Run it on macOS").
+if(APPLE)
+  if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8 OR NOT CMAKE_SYSTEM_PROCESSOR MATCHES "^(arm64|aarch64)$")
+    message(FATAL_ERROR "The macOS build of ma is arm64 only; got ${CMAKE_SYSTEM_PROCESSOR}.")
+  endif()
+  set(MA_MACOS ON)
+elseif(NOT CMAKE_SIZEOF_VOID_P EQUAL 4)
   message(FATAL_ERROR
     "ma must be built 32-bit (i686-w64-mingw32); got ${CMAKE_SIZEOF_VOID_P}-byte pointers. "
     "Configure with -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-mingw-i686.cmake")
@@ -30,6 +39,10 @@ endif()
 # which is an ABI hazard since those macros change struct layout. Keep one
 # setting across every target here; default off matches retail semantics.
 option(MA_WINGC "GameCube alignment, no SSE (must match across all targets)" OFF)
+if(MA_MACOS)
+  # arm64 has no SSE, and the Windows port ships with this configuration too.
+  set(MA_WINGC ON CACHE BOOL "GameCube alignment, no SSE (must match across all targets)" FORCE)
+endif()
 
 # Bink video backend.  "internal" (the shipping default since R149) compiles
 # the portable decoder in Lib/Bink/internal into ma_win and removes the
@@ -59,8 +72,20 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS ON)          # gnu++11: computed gotos, anonymous structs
 set(CMAKE_C_STANDARD 99)
 
+if(MA_MACOS)
+  add_compile_options(
+    -fms-extensions                   # __declspec, __int64 and pointer-to-u32 casts
+    -fshort-wchar                     # wchar_t is 16 bits wide in the game data
+    -fno-strict-aliasing
+    -fwrapv
+    -ffp-contract=off                 # no fused multiply-add: keep the x86 float results
+    -fno-delete-null-pointer-checks
+    -Wno-everything
+  )
+else()
+  add_compile_options(-fpermissive)   # 2003 MSVC code; downgrade what we can
+endif()
 add_compile_options(
-  -fpermissive                        # 2003 MSVC code; downgrade what we can
   -Wno-deprecated-declarations
   -Wno-unused-variable
   -Wno-unused-but-set-variable
@@ -90,9 +115,11 @@ include(cmake/sources_ma_win.cmake)
 
 # Definitions shared by every target. Kept uniform so the game and the engine
 # library cannot disagree about struct layout.
+if(NOT MA_MACOS)
+  add_compile_definitions(_WINDOWS)
+endif()
 add_compile_definitions(
   WIN32
-  _WINDOWS
   _FANGDEF_PLATFORM_WIN
   $<$<CONFIG:Debug>:_DEBUG>
   $<$<CONFIG:Release>:NDEBUG>
@@ -126,11 +153,40 @@ target_compile_options(smallamx PRIVATE -include stdint.h)
 # generated from the .vcproj by cmake/gen_sources.py and must stay in sync.
 # compat/d3dx8_compat.cpp supplies the D3DX8 entry points mingw does not have
 # (D3DXLoadSurfaceFromMemory, D3DXCreateCubeTexture).
+#
+# The macOS build keeps the D3D8 renderer and runs it on DXVK native (built by
+# tools/macos_dxvk.sh). The game loop, the pad module and the Win32 and
+# DirectSound functions have macOS implementations on SDL3.
+if(MA_MACOS)
+  list(REMOVE_ITEM FANG2WIN_SOURCES
+    Lib/Fang2/dx/fdx8loop.cpp         # MFC thread and Win32 message pump
+    Lib/Fang2/dx/fdx8padio.cpp        # DirectInput
+  )
+  set(MA_PLATFORM_SOURCES
+    Lib/Fang2/macos/fmacloop.cpp
+    Lib/Fang2/macos/fmacpadio.cpp
+    compat/macos/win32_shim.cpp
+    compat/macos/wide_shim.cpp
+    compat/macos/dsound_sdl.cpp
+    compat/macos/ma_macos.cpp
+  )
+  set(MA_DXVK_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/build/deps/dxvk-install" CACHE PATH
+    "Install folder of the patched DXVK native (tools/macos_dxvk.sh)")
+  find_library(MA_DXVK_D3D8 dxvk_d3d8 PATHS "${MA_DXVK_ROOT}/lib" NO_DEFAULT_PATH REQUIRED)
+  find_package(SDL3 REQUIRED CONFIG)
+else()
+  set(MA_PLATFORM_SOURCES compat/mfc.cpp)
+endif()
 add_library(fang2win STATIC ${FANG2WIN_SOURCES}
-  compat/mfc.cpp
+  ${MA_PLATFORM_SOURCES}
   compat/d3dx8_compat.cpp
   Lib/Fang2/pc_mods.cpp
 )
+if(MA_MACOS)
+  # compat/macos comes first: its windows.h adds to the DXVK one with #include_next.
+  target_include_directories(fang2win PUBLIC compat/macos "${MA_DXVK_ROOT}/include/dxvk")
+  target_include_directories(smallamx PUBLIC compat/macos)
+endif()
 target_include_directories(fang2win PUBLIC
   Lib/Fang2
   Lib/Fang2/dx
@@ -139,17 +195,21 @@ target_include_directories(fang2win PUBLIC
   compat
 )
 target_include_directories(fang2win PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(fang2win PUBLIC
-  smallamx
-  d3d8                # renderer device
-  dinput8             # pad
-  dsound              # sound
-  winmm               # timers
-  dxguid
-  uuid
-  gdi32
-  ole32
-)
+if(MA_MACOS)
+  target_link_libraries(fang2win PUBLIC smallamx SDL3::SDL3 "${MA_DXVK_D3D8}")
+else()
+  target_link_libraries(fang2win PUBLIC
+    smallamx
+    d3d8                # renderer device
+    dinput8             # pad
+    dsound              # sound
+    winmm               # timers
+    dxguid
+    uuid
+    gdi32
+    ole32
+  )
+endif()
 
 # ---------------------------------------------------------------------------
 # In-tree Bink backend (optional).
@@ -177,7 +237,11 @@ if(MA_BINK_BACKEND STREQUAL "internal")
   # mathematical range.  Signed wrap keeps that defined; retail files are
   # unaffected and validation against FFmpeg is unchanged.
   target_compile_options(bink_internal PRIVATE -fwrapv)
-  target_link_libraries(bink_internal PUBLIC d3d8 dsound)
+  if(MA_MACOS)
+    target_link_libraries(bink_internal PUBLIC fang2win)
+  else()
+    target_link_libraries(bink_internal PUBLIC d3d8 dsound)
+  endif()
   target_compile_definitions(fang2win PUBLIC __RADINEXE__)
 endif()
 
@@ -188,12 +252,24 @@ endif()
 # got its entry point from MFC (CMa_winApp in App/ma/win/ma_win.cpp, excluded
 # below as it needs real MFC). main_win.cpp supplies a plain WinMain that runs
 # the same fang_Init/Fang_ConfigDefs/fang_Startup/gameloop_Start sequence.
-add_executable(ma_win
-  ${MA_WIN_SOURCES}
-  App/ma/win/main_win.cpp
-  App/ma/win/xiso_extract.cpp
-)
-target_include_directories(ma_win PRIVATE
+#
+# The macOS executable is "metalarms". Its entry point is App/ma/macos/main_macos.cpp:
+# it has no launcher window and no disc extraction, and the rest of this section is shared.
+if(MA_MACOS)
+  set(MA_EXE metalarms)
+  add_executable(metalarms ${MA_WIN_SOURCES} App/ma/macos/main_macos.cpp)
+  set_target_properties(metalarms PROPERTIES
+    BUILD_RPATH "${MA_DXVK_ROOT}/lib;/opt/homebrew/lib"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
+else()
+  set(MA_EXE ma_win)
+  add_executable(ma_win
+    ${MA_WIN_SOURCES}
+    App/ma/win/main_win.cpp
+    App/ma/win/xiso_extract.cpp
+  )
+endif()
+target_include_directories(${MA_EXE} PRIVATE
   App/ma
   App/ma/win
   App/ma/Ai
@@ -204,13 +280,13 @@ target_include_directories(ma_win PRIVATE
   compat
 )
 if(MA_BINK_BACKEND STREQUAL "internal")
-  target_compile_definitions(ma_win PRIVATE __RADINEXE__)
-  target_link_libraries(ma_win PRIVATE
+  target_compile_definitions(${MA_EXE} PRIVATE __RADINEXE__)
+  target_link_libraries(${MA_EXE} PRIVATE
     fang2win
     bink_internal
   )
 else()
-  target_link_libraries(ma_win PRIVATE
+  target_link_libraries(${MA_EXE} PRIVATE
     fang2win
     ${CMAKE_CURRENT_SOURCE_DIR}/Lib/Bink/binkw32.lib   # Bink video (App/ma/win/binkw32.dll)
   )
