@@ -213,6 +213,7 @@ first. The engine does not stop when the header is not exact: it logs
 | `title` | The game reaches the main menu and draws it with its 3D scene: about 3500 draw calls in the judged frame. |
 | `level` | A new game from the menus loads the first campaign level (`WEDMmines01`, "Seal the Mines") and draws it: about 1800 draw calls in the judged frame. |
 | `pad` | The left stick of an SDL virtual gamepad moved Glitch more than 35 feet in 3 s. With no input he did not move. |
+| `csv` | The 32 fields of the table `losedatawarning` in `msgbox.csv` (1 string, 29 floats, 2 wide strings), as the game holds them after its loader fixed up the pointers, agree with a parse of the same bytes from the master file. |
 
 Not tested on macOS: a real gamepad, the keyboard and the mouse, sound (the
 checks run with `MA_MUTE=1` and open no audio device), play past the first
@@ -225,7 +226,7 @@ The checks use these environment switches: `MA_MUTE=1`, `MA_LOG=<file>`,
 `MA_CAPTURE_DIR=<folder>` with `MA_CAPTURE_EVERY=<frames>`,
 `MA_PAD_SCRIPT=<file>`, `MA_VIRTUAL_PAD=<file>`, `MA_POS_TRACE=1`,
 `MA_GROUND_TRACE=1`, `MA_BOT_TRACE=1`, `MA_CUTSCENE_SKIP=1`, `MA_SOUND_PEAKS=1`,
-`MA_SOUND_OUT=<file>`, `MA_LONG_FRAME=<frame>:<ms>` and `MA_LEVEL_WIN=<frame>`.
+`MA_SOUND_OUT=<file>`, `MA_LONG_FRAME=<frame>:<ms>`, `MA_LEVEL_WIN=<frame>` and `MA_CSV_DUMP=<file>:<table>`.
 `tools/macos_drive.py` describes each one. `MA_CHECK_SIZE=<width>x<height>` sets the picture size that `tools/check_macos.sh` writes to `ma_win.ini`. `tools/log_patterns.toml` maps the
 log lines of `MA_POS_TRACE` and `MA_SOUND_PEAKS` to the frame rate and the
 sound peaks, for the `log_measure.py` script.

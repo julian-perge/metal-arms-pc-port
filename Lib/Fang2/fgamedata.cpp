@@ -17,6 +17,9 @@
 // 07/30/01 Starich     Created.
 //////////////////////////////////////////////////////////////////////////////////////
 #include "fang.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 #include "fgamedata.h"
 #include "fclib.h"
 #include "fmath.h"
@@ -122,6 +125,7 @@ static inline u32 _EntryAlignment( const FGameData_TableEntry_t *pEntry );
 static u32 _CopyField( FDataGamFile_Field_t *pField, const FGameData_TableEntry_t *pEntry, void *pDest );
 static FGameDataFileHandle_t _GetFileHandleFromTableHandle( FGameDataTableHandle_t hTableHandle );
 static void _CreateFilenameString( BOOL bFresTypeString, cchar *pszFilename );
+static void _DumpTablesIfAsked( const FDataGamFile_Header_t *pHeader );
 static BOOL _DoesTableNameMatchKeyword( FDataGamFile_Table_t *pTable );
 static FGameDataFileHandle_t _LoadFieldStringCsvFile( FDataGamFile_Table_t *pTable, u32 nFieldIndex );
 static FGameDataTableHandle_t _GetFirstNonKeywordTable( FGameDataWalker_t &rWalker );
@@ -294,6 +298,8 @@ FGameDataFileHandle_t fgamedata_LoadFileToFMem( cchar *pszFileName ) {
 	pFile->pHeader = pHeader;
 	fclib_strncpy( pFile->szFilename, _szFilename, FDATA_PRJFILE_FILENAME_LEN );
 	flinklist_AddTail( &_FMemFilesLL, pFile );
+
+	_DumpTablesIfAsked( pHeader );
 
 	return _HP_2_FH( pHeader );
 }
@@ -1376,6 +1382,77 @@ static FGameDataFileHandle_t _GetFileHandleFromTableHandle( FGameDataTableHandle
 }
 
 /////////////////////////////////////////////////////////////////////////////////////////////////////////
+
+// Test switch MA_CSV_DUMP=<file>:<table>, for tools/check_csv.py. When fgamedata_LoadFileToFMem loads <file> (its name in
+// the master file, such as msgbox.csv), this logs each field of every table named <table>, read through the pointers
+// that _FixupPtrsAndValidateData has fixed up. The data of a field is the 4 bytes of a float or the characters of a
+// string, in hex in memory order, in parts of at most 256 bytes. A last line says how many tables matched.
+static void _DumpTablesIfAsked( const FDataGamFile_Header_t *pHeader ) {
+	static char szFile[FDATA_PRJFILE_FILENAME_LEN + 1], szTable[64];
+	static s32 nState = 0;	// 0: the switch is not read yet, 1: on, 2: off
+
+	if( nState == 0 ) {
+		cchar *pszSwitch = getenv( "MA_CSV_DUMP" );
+		cchar *pszColon = pszSwitch ? strchr( pszSwitch, ':' ) : NULL;
+		u32 nFileLen = pszColon ? (u32)( pszColon - pszSwitch ) : 0;
+
+		nState = 2;
+		if( nFileLen && nFileLen < sizeof( szFile ) && fclib_strlen( pszColon + 1 ) < sizeof( szTable ) ) {
+			fclib_strncpy( szFile, pszSwitch, nFileLen );
+			szFile[nFileLen] = 0;
+			fclib_strcpy( szTable, pszColon + 1 );
+			nState = 1;
+		}
+	}
+	if( nState != 1 || fclib_stricmp( _szFilename, szFile ) != 0 ) {
+		return;
+	}
+
+	u32 nTables = 0;
+	for( u32 i=0; i < pHeader->nNumTables; i++ ) {
+		const FDataGamFile_Table_t *pTable = &pHeader->paTables[i];
+		if( fclib_stricmp( pTable->pszKeyString, szTable ) != 0 ) {
+			continue;
+		}
+		nTables++;
+		DEVPRINTF( "[ma] csv dump table=%u fields=%u\n", i, (u32)pTable->nNumFields );
+
+		for( u32 j=0; j < pTable->nNumFields; j++ ) {
+			const FDataGamFile_Field_t *pField = &pTable->paFields[j];
+			const u8 *pData;
+			u32 nBytes;
+
+			if( pField->nDataType == FDATA_GAMEFILE_DATA_TYPE_STRING ) {
+				pData = (const u8 *)(cchar *)pField->pszValue;
+				nBytes = pField->nStringLen;
+			} else if( pField->nDataType == FDATA_GAMEFILE_DATA_TYPE_WIDESTRING ) {
+				pData = (const u8 *)(cwchar *)pField->pwszValue;
+				nBytes = pField->nStringLen * 2;
+			} else {
+				pData = (const u8 *)&pField->fValue;
+				nBytes = 4;
+			}
+
+			u32 nDone = 0, nPart = 0;
+			do {
+				char szHex[2 * 256 + 1];
+				u32 nCount = nBytes - nDone;
+				if( nCount > 256 ) {
+					nCount = 256;
+				}
+				for( u32 k=0; k < nCount; k++ ) {
+					sprintf( &szHex[2 * k], "%02x", pData[nDone + k] );
+				}
+				szHex[2 * nCount] = 0;
+				DEVPRINTF( "[ma] csv dump table=%u field=%u type=%u len=%u part=%u data=%s\n",
+						   i, j, (u32)pField->nDataType, pField->nStringLen, nPart, szHex );
+				nDone += nCount;
+				nPart++;
+			} while( nDone < nBytes );
+		}
+	}
+	DEVPRINTF( "[ma] csv dump end file=%s table=%s tables=%u\n", szFile, szTable, nTables );
+}
 
 static void _CreateFilenameString( BOOL bFresTypeString, cchar *pszFilename ) {
 

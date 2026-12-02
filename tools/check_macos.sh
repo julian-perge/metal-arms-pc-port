@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Proof that the native macOS build exists, runs the owner's disc data and reads a gamepad.
 #
-#   tools/check_macos.sh [build|title|level|pad|all|slide]     (default: all)
+#   tools/check_macos.sh [build|title|level|pad|csv|all|slide]     (default: all)
 #
 # build  ./build.sh exits 0, and build/macos/metalarms is a Mach-O 64-bit arm64 executable
 #        with no other architecture in it.
@@ -17,6 +17,9 @@
 # pad    A stick state sent through an SDL virtual gamepad must move Glitch in the level: his
 #        world position from the game's log changes while the stick is held, and stays the
 #        same in a second run with no input.
+# csv    The game loads msgbox.csv at startup, logs its table losedatawarning as the engine sees it
+#        after the pointer fix-up (MA_CSV_DUMP), and tools/check_csv.py must find that every field
+#        agrees with a parse of the same bytes from the master file.
 # slide  A measurement, not part of all. Glitch walks forward for 2 s with the virtual
 #        gamepad, the stick is released, and the mode reports the frame rate, the frames in
 #        which Glitch was in the air, the stop distance and the surface types under him. It
@@ -96,10 +99,10 @@ run_driver() {
 
 case "$MODE" in
     build) check_build ;;
-    title|level|pad|slide) run_driver "$MODE" ;;
+    title|level|pad|csv|slide) run_driver "$MODE" ;;
     all)
         rc=0
-        for m in build title level pad; do
+        for m in build title level pad csv; do
             echo "=== tools/check_macos.sh $m ==="
             ( "$SELF" "$m" ) || rc=1
             echo
@@ -107,5 +110,5 @@ case "$MODE" in
         if [ "$rc" -eq 0 ]; then echo "ALL PASS"; else echo "SOME CHECKS FAILED"; fi
         exit "$rc"
         ;;
-    *) echo "usage: tools/check_macos.sh [build|title|level|pad|all|slide]" >&2; exit 2 ;;
+    *) echo "usage: tools/check_macos.sh [build|title|level|pad|csv|all|slide]" >&2; exit 2 ;;
 esac
