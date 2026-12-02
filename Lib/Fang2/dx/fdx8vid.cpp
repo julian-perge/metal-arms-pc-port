@@ -3572,10 +3572,15 @@ static LRESULT CALLBACK _WndProc( HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM lP
 			return 1;
 			break;
 			*/
+		case SC_KEYMENU:
+			// The game has no window menu. In windowed mode DefWindowProc would open the menu loop when Alt is
+			// pressed alone, and that loop runs on the game thread, so no frame runs until the next key press
+			// or mouse click. This also keeps Left Alt, the crouch key, from opening the system menu.
+			return 0;
+
 		case SC_MOVE:
 		case SC_SIZE:
 		case SC_MAXIMIZE:
-		case SC_KEYMENU:
 		case SC_MONITORPOWER:
 			if( !(FVid_Mode.nFlags & FVID_MODEFLAG_WINDOWED) ) 
 			{
