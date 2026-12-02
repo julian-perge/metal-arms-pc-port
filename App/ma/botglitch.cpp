@@ -23,6 +23,7 @@
 #include "fanim.h"
 #include "fresload.h"
 #include "floop.h"
+#include "fvid.h"
 #include "gamepad.h"
 #include "ftimer.h"
 #include "ftext.h"
@@ -1206,6 +1207,24 @@ void CBotGlitch::ClassHierarchyWork() {
 	PROTRACK_BEGINBLOCK("Coll");
 		HandleCollision();
 	PROTRACK_ENDBLOCK();//"Coll"
+
+	// tools/check_macos.sh slide reads these lines to measure the frame rate and how often the
+	// ground probe of HandleCollision misses the floor. MA_GROUND_TRACE=1 turns them on for the bot
+	// of player 0. The Windows build has them too, so that a Windows run can give the same numbers.
+	{
+		static s32 _nGroundTrace = -1;
+
+		if( _nGroundTrace < 0 ) {
+			const char *pszGroundTrace = getenv( "MA_GROUND_TRACE" );
+			_nGroundTrace = ( pszGroundTrace && pszGroundTrace[0] == '1' ) ? 1 : 0;
+		}
+		if( _nGroundTrace && ( m_nPossessionPlayerIndex == 0 ) ) {
+			const CFVec3A *pPos = &MtxToWorld()->m_vPos;
+			DEVPRINTF( "[ma] ground frame=%u dt=%.5f state=%s surf=%d trac=%.2f x=%.3f y=%.3f z=%.3f\n",
+				FVid_nFrameCounter, FLoop_fPreviousLoopSecs, ( m_nState == STATE_GROUND ) ? "ground" : "air",
+				(int)m_nSurfaceType, m_fUnitTraction, pPos->x, pPos->y, pPos->z );
+		}
+	}
 
 	// Move and animate our bot...
 	switch( m_nState ) {

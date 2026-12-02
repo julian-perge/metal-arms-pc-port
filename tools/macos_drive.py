@@ -62,6 +62,19 @@ STILL_MAX_FEET = 0.5  # and at most this far with no input
 LOAD_END_RE = re.compile(r"LOAD MARKER - END OF LOADING '([^']*)'")
 SCREEN_RE = re.compile(r"^\[ma\] screen: (title|main menu)\s*$", re.M)
 CAPTURE_RE = re.compile(r"^\[ma\] capture frame=(\d+) draws=(\d+) tris=(\d+) file=(\S+)\s*$", re.M)
+# MA_GROUND_TRACE=1: one line for each frame of Glitch, written after the ground probe.
+GROUND_RE = re.compile(r"^\[ma\] ground frame=(\d+) dt=([\d.]+) state=(ground|air) surf=(-?\d+) trac=([\d.]+) "
+                       r"x=(-?[\d.]+) y=(-?[\d.]+) z=(-?[\d.]+)\s*$", re.M)
+SURFACE_NAMES = ["NORMAL", "SLIPPERY", "LOW_HURT", "MEDIUM_HURT", "INSTANT_KILL", "VULNERABLE"]  # App/ma/gcoll.h
+SLIDE_WALK_SECONDS = 2.0
+SLIDE_STOP_SECONDS = 3.0
+FLAT_MAX_RISE = 0.5  # feet of height change during the walk that still counts as flat ground
+STOPPED_FEET = 0.05  # Glitch has stopped when he stays this close to his last position
+# HandleCollision in App/ma/bot.cpp pulls a bot that was on the ground in the last frame down by 10 ft/s
+# times the frame time (__GROUND_STICKY_HACKY). A swept foot contact leaves the bot 0.026 ft above the
+# floor (0.025 + 0.001). In a frame shorter than this the pull does not reach the floor, the bot is in
+# the air, and the pull stays off until gravity brings him down again.
+PROBE_MIN_SECS = 0.0026
 POS_RE = re.compile(r"^\[ma\] pos frame=(\d+) x=(-?[\d.]+) y=(-?[\d.]+) z=(-?[\d.]+)\s*$", re.M)
 PAD_OPEN_RE = re.compile(r"^\[ma\] input: gamepad opened: (.*)$", re.M)
 VPAD_NAME = "Metal Arms virtual pad"
@@ -72,7 +85,7 @@ DIRECT_LOAD_RE = re.compile(r"^\[ma\] direct level load", re.M)
 PAUSE_MARK = "[ma] pause screen: open"
 CUTSCENE_RE = re.compile(r"^\[ma\] cutscene: (start|end)", re.M)
 # Switches from the caller's shell that would press buttons or change the route or the data on their own.
-SCRUBBED = ("MA_PAD_SCRIPT", "MA_VIRTUAL_PAD", "MA_LEVEL", "MA_POS_TRACE", "MA_CAPTURE_DIR", "MA_CAPTURE_EVERY", "MA_LOG",
+SCRUBBED = ("MA_PAD_SCRIPT", "MA_VIRTUAL_PAD", "MA_LEVEL", "MA_POS_TRACE", "MA_GROUND_TRACE", "MA_CAPTURE_DIR", "MA_CAPTURE_EVERY", "MA_LOG",
             "MA_PORT_MOD_ROOT")
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -432,16 +445,163 @@ def pad(args):
     return 0
 
 
+def ground_lines(text, start, end):
+    """(frame, dt, in_air, surface, traction, x, y, z) of each ground trace line between two log offsets."""
+    return [(int(m.group(1)), float(m.group(2)), m.group(3) == "air", int(m.group(4)), float(m.group(5)),
+             float(m.group(6)), float(m.group(7)), float(m.group(8)))
+            for m in GROUND_RE.finditer(text, start, end)]
+
+
+def slide(args):
+    """Walks Glitch forward, releases the stick and measures the frame rate, the air frames and the stop distance."""
+    drop_old(args.evidence, ["slide.log", "slide.txt"])
+    stage = Path(args.stage).resolve()
+    script = ScriptPad(stage.parent / "slide-pad.txt")
+    vpad = VirtualPad(stage.parent / "slide-virtual-pad.txt")
+    game = Game(args.bin, stage, {"MA_PAD_SCRIPT": str(script.path), "MA_VIRTUAL_PAD": str(vpad.path),
+                                  "MA_POS_TRACE": "1", "MA_GROUND_TRACE": "1"})
+    report = []
+
+    def tell(text):
+        say(text)
+        report.append(text)
+
+    def acked():
+        """Log offset of the line in which the game took the last state of the virtual pad."""
+        return game.text().find(f"[ma] input: virtual pad seq={vpad.seq} ")
+
+    try:
+        if not game.wait(lambda: "[ma] input: virtual pad attached" in game.text(), 30):
+            tell("FAIL: SDL attached no virtual gamepad")
+            return 1
+        if not game.wait(lambda: VPAD_NAME in pad_opened(game), 10):
+            tell(f"FAIL: the game did not open the virtual gamepad through SDL (opened: {pad_opened(game)})")
+            return 1
+        if to_level(game, script) is None or not skip_cutscene(game, script):
+            return 1
+        script.press("NONE")
+        if not game.wait(lambda: (d := travel(game, 2.0)) is not None and d <= STILL_MAX_FEET, 120):
+            tell("FAIL: the position of Glitch did not settle (or the game logged no position)")
+            return 1
+        if not vpad.send(game, lx=0.0, ly=-1.0):
+            tell("FAIL: the game logged no stick state from the virtual gamepad")
+            return 1
+        walk_start = acked()
+        time.sleep(SLIDE_WALK_SECONDS)
+        if not vpad.send(game):
+            tell("FAIL: the game logged no release of the stick")
+            return 1
+        stop_start = acked()
+        time.sleep(SLIDE_STOP_SECONDS)
+        text = game.text()
+        if paused(game):
+            report.append("FAIL: the pause screen opened in the level")
+            return 1
+        walk = ground_lines(text, walk_start, stop_start)
+        stop = ground_lines(text, stop_start, len(text))
+        if len(walk) < 10 or len(stop) < 10:
+            tell("FAIL: the game logged too few ground trace lines (MA_GROUND_TRACE is missing from this build, "
+                 "or the player does not control Glitch)")
+            return 1
+
+        frames = walk + stop
+        secs = sum(f[1] for f in frames)
+        dts = sorted(f[1] for f in frames if f[1] > 0)
+        if len(dts) < len(frames) // 2:
+            tell("FAIL: most frames have a game time of 0, so the game was frozen and nothing can be measured")
+            return 1
+        median = dts[len(dts) // 2]
+        tell(f"  frame rate: {len(frames) / secs:.1f} fps over {secs:.2f} s of game time, "
+             f"median frame {median * 1000:.2f} ms ({1 / median:.0f} fps), shortest {dts[0] * 1000:.2f} ms")
+
+        walked = math.dist(walk[0][5:8:2], walk[-1][5:8:2])
+        rise = max(f[6] for f in walk) - min(f[6] for f in walk)
+        flat = rise <= FLAT_MAX_RISE
+        if walked < MOVE_MIN_FEET:
+            tell(f"FAIL: the stick moved Glitch only {walked:.2f} feet")
+            return 1
+        walk_air = sum(f[2] for f in walk)
+        stop_air = sum(f[2] for f in stop)
+        tell(f"  walk: {walked:.2f} feet in {sum(f[1] for f in walk):.2f} s of game time, height change {rise:.2f} feet "
+             f"({'flat' if flat else 'not flat'}), {walk_air} of {len(walk)} frames in the air")
+
+        end = stop[-1]
+        stopped_at = next((i for i in range(len(stop))
+                           if all(math.dist(f[5:8:2], end[5:8:2]) <= STOPPED_FEET for f in stop[i:])), None)
+        slid = math.dist(stop[0][5:8:2], end[5:8:2])
+        if stopped_at is None or stopped_at == len(stop) - 1:
+            tell(f"  stop: Glitch was still moving {SLIDE_STOP_SECONDS:.0f} s after the release, "
+                 f"{slid:.2f} feet so far, {stop_air} of {len(stop)} frames in the air")
+        else:
+            took = sum(f[1] for f in stop[:stopped_at])
+            tell(f"  stop: {slid:.2f} feet in {took:.2f} s after the release, "
+                 f"{stop_air} of {len(stop)} frames in the air")
+
+        short = [f for f in frames if f[1] < PROBE_MIN_SECS]
+        tell(f"  short frames (below {PROBE_MIN_SECS * 1000:.1f} ms): {len(short)}, of which {sum(f[2] for f in short)} "
+             f"in the air; frames of {PROBE_MIN_SECS * 1000:.1f} ms or more: {len(frames) - len(short)}, of which "
+             f"{sum(f[2] for f in frames if f[1] >= PROBE_MIN_SECS)} in the air")
+        stand = stop[stopped_at:] if stopped_at is not None and stopped_at < len(stop) - 1 else []
+        stand_rise = (max(f[6] for f in stand) - min(f[6] for f in stand)) if stand else 0.0
+        if stand:
+            tell(f"  standing still after the stop: {sum(f[2] for f in stand)} of {len(stand)} frames in the air, "
+                 f"height change {stand_rise:.2f} feet")
+        # The stop on a slope is not flat ground, but the time Glitch stands still after it can be.
+        stop_rise = max(f[6] for f in stop) - min(f[6] for f in stop)
+        flat_parts = [walk] if flat else []
+        if stop_rise <= FLAT_MAX_RISE:
+            flat_parts.append(stop)
+        elif stand and stand_rise <= FLAT_MAX_RISE:
+            flat_parts.append(stand)
+        runs = short_runs = 0
+        for part in flat_parts:
+            for i, f in enumerate(part):
+                if f[2] and (i == 0 or not part[i - 1][2]):
+                    runs += 1
+                    short_runs += f[1] < PROBE_MIN_SECS
+        tell(f"  flat ground: {runs} times Glitch left the ground, {short_runs} of them in a frame shorter than "
+             f"{PROBE_MIN_SECS * 1000:.1f} ms")
+
+        kinds = {}
+        for f in frames:
+            if not f[2]:
+                name = SURFACE_NAMES[f[3]] if 0 <= f[3] < len(SURFACE_NAMES) else str(f[3])
+                kinds[name] = kinds.get(name, 0) + 1
+        low_traction = sum(1 for f in frames if not f[2] and f[4] < 1.0)
+        tell(f"  surface on ground frames: {', '.join(f'{k} {v}' for k, v in sorted(kinds.items()))}; "
+             f"traction below 1 on {low_traction} ground frames")
+
+        slippery = kinds.get("SLIPPERY", 0)
+        if short_runs:
+            tell(f"  result: the numbers support the frame-rate guess: on flat ground Glitch left the ground "
+                 f"{short_runs} times in a frame that was too short for the ground pull")
+        if runs > short_runs:
+            tell(f"  result: on flat ground Glitch left the ground {runs - short_runs} times in a frame of normal "
+                 f"length, which the frame-rate guess does not explain")
+        if slippery:
+            tell(f"  result: the numbers support the collision-data guess: the floor reads SLIPPERY on "
+                 f"{slippery} frames")
+        if not flat_parts and not slippery:
+            tell("  result: no part of the run was on flat ground, so the frame-rate guess cannot be judged")
+        elif not runs and not slippery:
+            tell("  result: the numbers support neither guess: Glitch stayed on the ground and the floor is not SLIPPERY")
+        tell("PASS: slide measured")
+        return 0
+    finally:
+        (Path(args.evidence) / "slide.txt").write_text("\n".join(report) + "\n")
+        keep_log(game, args.evidence, "slide.log")
+
+
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["title", "level", "pad"])
+    ap.add_argument("mode", choices=["title", "level", "pad", "slide"])
     ap.add_argument("--bin", required=True)
     ap.add_argument("--stage", required=True)
     ap.add_argument("--evidence", required=True)
     args = ap.parse_args()
     Path(args.evidence).mkdir(parents=True, exist_ok=True)
     Path(args.stage).parent.mkdir(parents=True, exist_ok=True)
-    sys.exit({"title": title, "level": level, "pad": pad}[args.mode](args))
+    sys.exit({"title": title, "level": level, "pad": pad, "slide": slide}[args.mode](args))
 
 
 if __name__ == "__main__":

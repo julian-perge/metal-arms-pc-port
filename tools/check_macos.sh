@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Proof that the native macOS build exists, runs the owner's disc data and reads a gamepad.
 #
-#   tools/check_macos.sh [build|title|level|pad|all]     (default: all)
+#   tools/check_macos.sh [build|title|level|pad|all|slide]     (default: all)
 #
 # build  ./build.sh exits 0, and build/macos/metalarms is a Mach-O 64-bit arm64 executable
 #        with no other architecture in it.
@@ -14,6 +14,10 @@
 # pad    A stick state sent through an SDL virtual gamepad must move Glitch in the level: his
 #        world position from the game's log changes while the stick is held, and stays the
 #        same in a second run with no input.
+# slide  A measurement, not part of all. Glitch walks forward for 2 s with the virtual
+#        gamepad, the stick is released, and the mode reports the frame rate, the frames in
+#        which Glitch was in the air, the stop distance and the surface types under him. It
+#        fails only when it cannot measure. The numbers go to <evidence>/slide.txt.
 #
 # Evidence goes to $MA_EVIDENCE_DIR, or build/evidence when that is unset. Each mode prints
 # PASS or FAIL lines and exits 0 only when every criterion of the mode passed. The checks
@@ -85,7 +89,7 @@ run_driver() {
 
 case "$MODE" in
     build) check_build ;;
-    title|level|pad) run_driver "$MODE" ;;
+    title|level|pad|slide) run_driver "$MODE" ;;
     all)
         rc=0
         for m in build title level pad; do
@@ -96,5 +100,5 @@ case "$MODE" in
         if [ "$rc" -eq 0 ]; then echo "ALL PASS"; else echo "SOME CHECKS FAILED"; fi
         exit "$rc"
         ;;
-    *) echo "usage: tools/check_macos.sh [build|title|level|pad|all]" >&2; exit 2 ;;
+    *) echo "usage: tools/check_macos.sh [build|title|level|pad|all|slide]" >&2; exit 2 ;;
 esac
