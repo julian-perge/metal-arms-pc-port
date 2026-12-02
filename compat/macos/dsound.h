@@ -166,6 +166,7 @@ typedef IDirectSound3DBuffer *LPDIRECTSOUND3DBUFFER;
 typedef IDirectSound3DBuffer IDirectSound3DBuffer8, *LPDIRECTSOUND3DBUFFER8;
 
 // The movie player calls the interfaces through the C macros of the Windows header.
+#define IDirectSound8_AddRef( p )							( p )->AddRef()
 #define IDirectSound8_Release( p )							( p )->Release()
 #define IDirectSound8_CreateSoundBuffer( p, a, b, c )		( p )->CreateSoundBuffer( a, b, c )
 #define IDirectSound8_SetCooperativeLevel( p, a, b )		( p )->SetCooperativeLevel( a, b )
