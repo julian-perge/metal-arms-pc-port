@@ -30,15 +30,24 @@
 #include "faudio.h"		// FAudio_f2DVolumeScale, FAudio_fMinDistanceFraction
 #include "fpadio.h"		// fpadio_SetSynthKeyOverrides, FPADIO_INPUT_*
 #include "Settings.h"
+#if !defined(__APPLE__)
 #include "xiso_extract.h"
+#endif
 #include "fmovie2.h"
 #include "floop.h"
 #include "ffile.h"
 
 #include <windows.h>
+#if defined(__APPLE__)
+#include <signal.h>
+#include <execinfo.h>
+#include <unistd.h>
+#include <mach-o/dyld.h>
+#else
 #include <tlhelp32.h>
 #include <commdlg.h>
 #include <shlobj.h>
+#endif
 #include <stdio.h>
 #include <math.h>
 #include <stdlib.h>
@@ -126,12 +135,25 @@ static void _LogFileBuildPath( char *pszOut, int nOutLen )
 {
 	if( !pszOut || nOutLen <= 0 ) return;
 	pszOut[0] = '\0';
+#if defined(__APPLE__)
+	// The macOS checks name the log file with MA_LOG.
+	{
+		const char *pszEnv = getenv( "MA_LOG" );
+		if( pszEnv && pszEnv[0] ) {
+			strncpy( pszOut, pszEnv, (size_t)nOutLen - 1 );
+			pszOut[nOutLen - 1] = '\0';
+			return;
+		}
+	}
+#endif
 	char szExe[MAX_PATH] = "";
 	DWORD nLen = GetModuleFileName( NULL, szExe, MAX_PATH );
 	if ( nLen == 0 || nLen >= MAX_PATH || nLen + 1 > (DWORD)nOutLen ) return;
 
 	memcpy( pszOut, szExe, nLen + 1 );
 	char *pSlash = strrchr( pszOut, '\\' );
+	char *pFwd = strrchr( pszOut, '/' );
+	if ( pFwd && ( !pSlash || pFwd > pSlash ) ) pSlash = pFwd;
 	if ( pSlash ) { *(pSlash+1) = '\0'; } else { pszOut[0] = '\0'; }
 	const size_t nUsed = strlen( pszOut );
 	if( nUsed + 1 < (size_t)nOutLen ) {
@@ -144,6 +166,16 @@ static void _LogFileBuildPath( char *pszOut, int nOutLen )
 // call: tick the box and the file opens for that session, untick and it closes.
 static void _ApplyLogFileState( void )
 {
+#if defined(__APPLE__)
+	// MA_LOG asks for the log file in retail mode too, because the macOS checks start the
+	// game in the play mode and read the engine's lines from that file.
+	{
+		const char *pszEnv = getenv( "MA_LOG" );
+		if( pszEnv && pszEnv[0] ) {
+			_bLogFileEnabled = TRUE;
+		}
+	}
+#endif
 	if( _bLogFileEnabled && !_pLogFile ) {
 		char szLog[MAX_PATH];
 		_LogFileBuildPath( szLog, MAX_PATH );
@@ -229,6 +261,58 @@ static void _FangPrintf( const char *pszFormat, FANG_VA_LIST Args )
 //
 // This deliberately logs only. Handling the fault would turn a hard crash into
 // undefined behaviour.
+#if defined(__APPLE__)
+
+// The macOS build logs a fatal signal with the same first line as the Windows crash logger.
+// The addresses minus the image slide can be resolved with atos.
+static void _CrashSignal( int nSignal, siginfo_t *pInfo, void *pContext )
+{
+	char szLine[256];
+	void *apFrames[64];
+	ucontext_t *pUser = (ucontext_t *)pContext;
+	unsigned long long nPC = pUser ? (unsigned long long)pUser->uc_mcontext->__ss.__pc : 0;
+	int nFrames = backtrace( apFrames, 64 );
+	int nLen = snprintf( szLine, sizeof(szLine),
+		"[ma] *** CRASH *** signal %d, fault address %p, pc 0x%llx, image slide 0x%lx\n",
+		nSignal, pInfo ? pInfo->si_addr : NULL, nPC, (unsigned long)_dyld_get_image_vmaddr_slide( 0 ) );
+
+	write( STDOUT_FILENO, szLine, (size_t)nLen );
+	backtrace_symbols_fd( apFrames, nFrames, STDOUT_FILENO );
+	if( _pLogFile ) {
+		fflush( _pLogFile );
+		write( fileno( _pLogFile ), szLine, (size_t)nLen );
+		backtrace_symbols_fd( apFrames, nFrames, fileno( _pLogFile ) );
+	}
+
+	signal( nSignal, SIG_DFL );
+	raise( nSignal );
+}
+
+static void _InstallCrashSignals( void )
+{
+	static const int anSignals[] = { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT, SIGTRAP };
+	static char acSignalStack[256 * 1024];
+	stack_t SignalStack;
+	struct sigaction Action;
+	u32 i;
+
+	// The handler gets its own stack, so that it also runs after a stack overflow.
+	memset( &SignalStack, 0, sizeof(SignalStack) );
+	SignalStack.ss_sp = acSignalStack;
+	SignalStack.ss_size = sizeof(acSignalStack);
+	sigaltstack( &SignalStack, NULL );
+
+	memset( &Action, 0, sizeof(Action) );
+	Action.sa_sigaction = _CrashSignal;
+	Action.sa_flags = SA_SIGINFO | SA_ONSTACK;
+	sigemptyset( &Action.sa_mask );
+	for( i = 0; i < sizeof(anSignals) / sizeof(anSignals[0]); i++ ) {
+		sigaction( anSignals[i], &Action, NULL );
+	}
+}
+
+#else
+
 static LONG WINAPI _CrashLogger( EXCEPTION_POINTERS *pEP )
 {
 	if( !pEP || !pEP->ExceptionRecord ) return EXCEPTION_CONTINUE_SEARCH;
@@ -344,6 +428,8 @@ static LONG WINAPI _CrashLogger( EXCEPTION_POINTERS *pEP )
 	if( _pLogFile ) fflush( _pLogFile );
 	return EXCEPTION_CONTINUE_SEARCH;
 }
+
+#endif
 
 // ---------------------------------------------------------------------------
 // Global startup configuration, filled by the dialog and read by _RunGame.
@@ -685,6 +771,12 @@ static void _SaveConfig( void )
 	oSettings.WriteCustomFloat( "Audio", "MinDistanceFraction", FAudio_fMinDistanceFraction );
 }
 
+static HINSTANCE _hInstance = NULL;
+
+// The launch dialog is built from Win32 controls. The macOS build has no dialog and starts
+// the game at once, so it leaves out everything from here to the end of _ShowStartupDialog.
+#if !defined(__APPLE__)
+
 // ---------------------------------------------------------------------------
 // Video modes
 // ---------------------------------------------------------------------------
@@ -724,7 +816,6 @@ static s32 _FindMode( u32 nWidth, u32 nHeight )
 // Dialog
 // ---------------------------------------------------------------------------
 
-static HINSTANCE _hInstance = NULL;
 
 static void _AddLabel( HWND hwndParent, int nX, int nY, int nW, int nH, const char *pszText )
 {
@@ -1243,6 +1334,8 @@ static BOOL _ShowStartupDialog( void )
 	return _bStartRequested;
 }
 
+#endif
+
 // ---------------------------------------------------------------------------
 // Game startup
 // ---------------------------------------------------------------------------
@@ -1490,10 +1583,12 @@ static BOOL _RunGame( void )
 		// renders and the process winds down.
 		//
 		// The main thread's only job is to stay alive until the gameloop stops.
+#if !defined(__APPLE__)
 		_Trace( "[ma] waiting for the gameloop thread\n" );
 		while( floop_IsGameloopRunning() ) {
 			Sleep( 10 );
 		}
+#endif
 		_Trace( "[ma] gameloop no longer running, returning from WinMain\n" );
 		return TRUE;
 	}
@@ -1564,7 +1659,11 @@ int WINAPI WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
 	_hInstance = hInstance;
 
+#if defined(__APPLE__)
+	_InstallCrashSignals();
+#else
 	AddVectoredExceptionHandler( 1, _CrashLogger );
+#endif
 
 	CoInitialize( NULL );
 
@@ -1608,6 +1707,11 @@ int WINAPI WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 		}
 	}
 
+#if defined(__APPLE__)
+	// There is no launch dialog on macOS, so every start boots straight in.
+	bAutoRun = TRUE;
+#endif
+
 	// Reads Debug/LogFile; retail forces it off inside (_bDevMode already set).
 	_LoadConfig();
 
@@ -1624,6 +1728,11 @@ int WINAPI WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 		return 0;
 	}
 
+#if defined(__APPLE__)
+	_Trace( "[ma] FAILED: assets/mettlearms_xb.mst was not found beside the program. Extract your own disc into assets/.\n" );
+	CoUninitialize();
+	return 1;
+#else
 	if( !_ShowStartupDialog() ) {
 		CoUninitialize();
 		return 0;
@@ -1639,4 +1748,50 @@ int WINAPI WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
 	CoUninitialize();
 	return 0;
+#endif
 }
+
+#if defined(__APPLE__)
+
+static int _MainOnWindowStack( void *pArg )
+{
+	if( !ma_window_SelfCheck() ) {
+		return 1;
+	}
+	return WinMain( NULL, NULL, (PSTR)pArg, 0 );
+}
+
+// The macOS entry point joins the arguments into one command line, as Windows passes it, and
+// runs WinMain on a stack inside the 4 GB window that the 32-bit values of the game can address.
+int main( int nArgCount, char **apszArg )
+{
+	static char szCmdLine[2048];
+	int i;
+
+	for( i = 1; i < nArgCount; i++ ) {
+		if( i > 1 ) {
+			strncat( szCmdLine, " ", sizeof(szCmdLine) - strlen( szCmdLine ) - 1 );
+		}
+		strncat( szCmdLine, apszArg[i], sizeof(szCmdLine) - strlen( szCmdLine ) - 1 );
+	}
+
+	// DXVK reads these when the Direct3D object is created. It must draw into the SDL window,
+	// and its log and shader cache stay out of the home folder unless the user sets a path.
+	setenv( "DXVK_WSI_DRIVER", "SDL3", 0 );
+	setenv( "DXVK_LOG_PATH", "none", 0 );
+	{
+		char szCache[MAX_PATH] = "";
+		if( GetModuleFileNameA( NULL, szCache, MAX_PATH ) ) {
+			char *pSlash = strrchr( szCache, '/' );
+			if( pSlash ) {
+				*(pSlash + 1) = '\0';
+				strncat( szCache, "dxvk-cache", sizeof(szCache) - strlen( szCache ) - 1 );
+				setenv( "DXVK_SHADER_CACHE_PATH", szCache, 0 );
+			}
+		}
+	}
+
+	return ma_window_RunOnWindowStack( _MainOnWindowStack, szCmdLine );
+}
+
+#endif

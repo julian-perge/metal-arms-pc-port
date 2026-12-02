@@ -82,6 +82,8 @@ if(MA_MACOS)
     -ffp-contract=off                 # no fused multiply-add: keep the x86 float results
     -fno-delete-null-pointer-checks
     -Wno-everything
+    # malloc and its relatives must allocate where 32-bit values can point (see the header).
+    "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/compat/macos/ma_window.h"
   )
 else()
   add_compile_options(-fpermissive)   # 2003 MSVC code; downgrade what we can
@@ -156,21 +158,19 @@ target_compile_options(smallamx PRIVATE -include stdint.h)
 # (D3DXLoadSurfaceFromMemory, D3DXCreateCubeTexture).
 #
 # The macOS build keeps the D3D8 renderer and runs it on DXVK native (built by
-# tools/macos_dxvk.sh). The game loop, the pad module and the Win32 and
-# DirectSound functions have macOS implementations on SDL3.
+# tools/macos_dxvk.sh). The pad module and the Win32 and DirectSound functions
+# have macOS implementations on SDL3.
 if(MA_MACOS)
   list(REMOVE_ITEM FANG2WIN_SOURCES
-    Lib/Fang2/dx/fdx8loop.cpp         # MFC thread and Win32 message pump
     Lib/Fang2/dx/fdx8padio.cpp        # DirectInput
   )
   set(MA_PLATFORM_SOURCES
-    Lib/Fang2/macos/fmacloop.cpp
     Lib/Fang2/macos/fmacpadio.cpp
     compat/macos/win32_shim.cpp
     compat/macos/user32_sdl.cpp
     compat/macos/wide_shim.cpp
     compat/macos/dsound_sdl.cpp
-    compat/macos/ma_macos.cpp
+    compat/mfc.cpp                    # CString only
   )
   set(MA_DXVK_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/build/deps/dxvk-install" CACHE PATH
     "Install folder of the patched DXVK native (tools/macos_dxvk.sh)")
@@ -255,11 +255,19 @@ endif()
 # below as it needs real MFC). main_win.cpp supplies a plain WinMain that runs
 # the same fang_Init/Fang_ConfigDefs/fang_Startup/gameloop_Start sequence.
 #
-# The macOS executable is "metalarms". Its entry point is App/ma/macos/main_macos.cpp:
-# it has no launcher window and no disc extraction, and the rest of this section is shared.
+# The macOS executable is "metalarms". It uses main_win.cpp too, without the launch dialog
+# and the disc extraction. compat/macos/ma_window.cpp is part of the executable because it
+# replaces operator new and delete for the program. Those operators are not exported, so
+# that DXVK and the system libraries keep their own.
 if(MA_MACOS)
   set(MA_EXE metalarms)
-  add_executable(metalarms ${MA_WIN_SOURCES} App/ma/macos/main_macos.cpp)
+  add_executable(metalarms ${MA_WIN_SOURCES}
+    App/ma/win/main_win.cpp
+    compat/macos/ma_window.cpp
+  )
+  target_link_options(metalarms PRIVATE
+    "LINKER:-unexported_symbol,__Zn[wa]*"
+    "LINKER:-unexported_symbol,__Zd[la]*")
   set_target_properties(metalarms PROPERTIES
     BUILD_RPATH "${MA_DXVK_ROOT}/lib;/opt/homebrew/lib"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")

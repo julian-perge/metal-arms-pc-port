@@ -497,6 +497,7 @@ LONG InterlockedIncrement(LONG volatile *pn);
 LONG InterlockedDecrement(LONG volatile *pn);
 LONG InterlockedExchange(LONG volatile *pn, LONG nValue);
 LONG InterlockedCompareExchange(LONG volatile *pn, LONG nExchange, LONG nComparand);
+LONG InterlockedExchangeAdd(LONG volatile *pn, LONG nValue);
 
 LPVOID VirtualAlloc(LPVOID pAddress, SIZE_T nBytes, DWORD nType, DWORD nProtect);
 BOOL VirtualFree(LPVOID pAddress, SIZE_T nBytes, DWORD nType);
@@ -647,5 +648,9 @@ inline intptr_t ma_wfindfirst(const unsigned short *pszPattern, struct _wfinddat
 #define VK_OEM_5 0xDC
 #define VK_OEM_6 0xDD
 #define VK_OEM_7 0xDE
+
+// fxbexception.cpp keeps a variable of this type. The macOS build installs no exception filter.
+struct _EXCEPTION_POINTERS;
+typedef LONG (*LPTOP_LEVEL_EXCEPTION_FILTER)(struct _EXCEPTION_POINTERS *pInfo);
 
 #include "winuser.h"

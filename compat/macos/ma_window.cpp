@@ -1,0 +1,396 @@
+// The heap and the stack of the game inside the memory window of the macOS build.
+// See ma_window.h for the reason.
+//
+// The heap is one region that is reserved at the first allocation. Free blocks are kept in
+// lists by size class, and a freed block is joined with free neighbours at once.
+#include "ma_window.h"
+
+// This file is the one place that must reach the system functions behind the macros of ma_window.h.
+#undef malloc
+#undef calloc
+#undef realloc
+#undef strdup
+#undef free
+
+#include <mach/mach.h>
+#include <mach/mach_vm.h>
+#include <malloc/malloc.h>
+#include <pthread.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#include <new>
+
+#define _WINDOW_BASE		0x100000000ull
+#define _WINDOW_END			0x200000000ull
+
+// The system loads its shared libraries from 0x180000000 up, and the program image and the
+// small-block zones of the system malloc lie just above 4 GB, so the heap goes between them.
+#define _SCAN_FIRST			0x110000000ull
+#define _SCAN_END			0x180000000ull
+#define _SCAN_STEP			0x001000000ull
+
+#define _STACK_BYTES		( 32u * 1024u * 1024u )
+
+#define _STATE_FREE			0x46524545u
+#define _STATE_USED			0x55534544u
+#define _STATE_ALIGNED		0x414c4e44u
+
+#define _HEADER_BYTES		16u
+#define _MIN_BLOCK_BYTES	32u
+#define _BIN_COUNT			32
+
+// Every block starts with this header, and the memory of the caller follows it.
+// A pointer with an alignment above 16 has a second header in front of it with the state
+// _STATE_ALIGNED, and nBack is then the distance back to the memory of the real block.
+struct _Block_t {
+	uint32_t nBytes;		// Size of the block with its header
+	uint32_t nPrevBytes;	// Size of the block before this one, 0 for the first block
+	uint32_t nState;
+	uint32_t nBack;
+};
+
+struct _FreeLinks_t {
+	_Block_t *pNext;
+	_Block_t *pPrev;
+};
+
+static pthread_mutex_t _Lock = PTHREAD_MUTEX_INITIALIZER;
+static uint8_t *_pArena;
+static size_t _nArenaBytes;
+static _Block_t *_apBin[_BIN_COUNT];
+
+static inline _FreeLinks_t *_Links( _Block_t *pBlock ) { return (_FreeLinks_t *)( pBlock + 1 ); }
+static inline _Block_t *_Next( _Block_t *pBlock ) { return (_Block_t *)( (uint8_t *)pBlock + pBlock->nBytes ); }
+static inline _Block_t *_Prev( _Block_t *pBlock ) { return (_Block_t *)( (uint8_t *)pBlock - pBlock->nPrevBytes ); }
+
+static inline int _BinOf( uint32_t nBytes ) {
+	return 31 - __builtin_clz( nBytes );
+}
+
+static void _Fatal( const char *pszWhat, const void *pAddress ) {
+	fprintf( stderr, "[ma] FAILED: memory window: %s (%p)\n", pszWhat, pAddress );
+	fflush( stderr );
+	abort();
+}
+
+static void _BinInsert( _Block_t *pBlock ) {
+	int nBin = _BinOf( pBlock->nBytes );
+	pBlock->nState = _STATE_FREE;
+	_Links( pBlock )->pPrev = NULL;
+	_Links( pBlock )->pNext = _apBin[nBin];
+	if( _apBin[nBin] ) {
+		_Links( _apBin[nBin] )->pPrev = pBlock;
+	}
+	_apBin[nBin] = pBlock;
+}
+
+static void _BinRemove( _Block_t *pBlock ) {
+	_FreeLinks_t *pLinks = _Links( pBlock );
+	if( pLinks->pPrev ) {
+		_Links( pLinks->pPrev )->pNext = pLinks->pNext;
+	} else {
+		_apBin[_BinOf( pBlock->nBytes )] = pLinks->pNext;
+	}
+	if( pLinks->pNext ) {
+		_Links( pLinks->pNext )->pPrev = pLinks->pPrev;
+	}
+}
+
+// Reserves the heap. The pages get real memory only when they are first written.
+static void _Reserve( void ) {
+	static const size_t anBytes[] = { 1024u * 1024u * 1024u, 512u * 1024u * 1024u, 256u * 1024u * 1024u };
+	size_t i;
+
+	for( i = 0; i < sizeof(anBytes) / sizeof(anBytes[0]) && !_pArena; i++ ) {
+		mach_vm_address_t nAddress;
+
+		for( nAddress = _SCAN_FIRST; nAddress + anBytes[i] <= _SCAN_END; nAddress += _SCAN_STEP ) {
+			mach_vm_address_t nGot = nAddress;
+
+			if( mach_vm_allocate( mach_task_self(), &nGot, anBytes[i], VM_FLAGS_FIXED | VM_MAKE_TAG( VM_MEMORY_APPLICATION_SPECIFIC_1 ) ) == KERN_SUCCESS ) {
+				_pArena = (uint8_t *)nGot;
+				_nArenaBytes = anBytes[i];
+				break;
+			}
+		}
+	}
+
+	if( !_pArena ) {
+		_Fatal( "no free address range between 4 GB and 6 GB for the heap", NULL );
+	}
+
+	// The last header is a block of size 0 that is always in use, so that a join never
+	// reads past the end of the region.
+	_Block_t *pFirst = (_Block_t *)_pArena;
+	pFirst->nBytes = (uint32_t)( _nArenaBytes - _HEADER_BYTES );
+	pFirst->nPrevBytes = 0;
+	_BinInsert( pFirst );
+
+	_Block_t *pEnd = _Next( pFirst );
+	pEnd->nBytes = 0;
+	pEnd->nPrevBytes = pFirst->nBytes;
+	pEnd->nState = _STATE_USED;
+	pEnd->nBack = 0;
+}
+
+static void *_AllocLocked( size_t nBytes ) {
+	if( !_pArena ) {
+		_Reserve();
+	}
+	if( nBytes > _nArenaBytes ) {
+		return NULL;
+	}
+
+	uint32_t nNeed = (uint32_t)( ( nBytes + _HEADER_BYTES + 15u ) & ~(size_t)15u );
+	if( nNeed < _MIN_BLOCK_BYTES ) {
+		nNeed = _MIN_BLOCK_BYTES;
+	}
+
+	_Block_t *pBlock = NULL;
+	int nBin;
+
+	// A block in the size class of the request can be too small, so that list is searched.
+	// Every block of a higher class is large enough.
+	for( pBlock = _apBin[_BinOf( nNeed )]; pBlock; pBlock = _Links( pBlock )->pNext ) {
+		if( pBlock->nBytes >= nNeed ) {
+			break;
+		}
+	}
+	for( nBin = _BinOf( nNeed ) + 1; !pBlock && nBin < _BIN_COUNT; nBin++ ) {
+		pBlock = _apBin[nBin];
+	}
+	if( !pBlock ) {
+		return NULL;
+	}
+
+	_BinRemove( pBlock );
+
+	if( pBlock->nBytes - nNeed >= _MIN_BLOCK_BYTES ) {
+		_Block_t *pRest = (_Block_t *)( (uint8_t *)pBlock + nNeed );
+		pRest->nBytes = pBlock->nBytes - nNeed;
+		pRest->nPrevBytes = nNeed;
+		pRest->nBack = 0;
+		pBlock->nBytes = nNeed;
+		_Next( pRest )->nPrevBytes = pRest->nBytes;
+		_BinInsert( pRest );
+	}
+
+	pBlock->nState = _STATE_USED;
+	pBlock->nBack = 0;
+	return pBlock + 1;
+}
+
+// Returns the block of a pointer that this module returned.
+static _Block_t *_BlockOf( void *pMem ) {
+	_Block_t *pBlock = (_Block_t *)pMem - 1;
+
+	if( pBlock->nState == _STATE_ALIGNED ) {
+		pBlock = (_Block_t *)( (uint8_t *)pMem - pBlock->nBack ) - 1;
+	}
+	if( pBlock->nState != _STATE_USED ) {
+		_Fatal( "free or realloc of a block that is not in use", pMem );
+	}
+	return pBlock;
+}
+
+static inline int _InArena( const void *pMem ) {
+	return _pArena && (const uint8_t *)pMem >= _pArena && (const uint8_t *)pMem < _pArena + _nArenaBytes;
+}
+
+extern "C" void *ma_window_Alloc( size_t nBytes, size_t nAlign ) {
+	void *pMem;
+
+	pthread_mutex_lock( &_Lock );
+	if( nAlign <= 16 ) {
+		pMem = _AllocLocked( nBytes );
+	} else {
+		// The second header needs 16 bytes in front of the aligned address.
+		uint8_t *pRaw = (uint8_t *)_AllocLocked( nBytes + nAlign + _HEADER_BYTES );
+		pMem = NULL;
+		if( pRaw ) {
+			uintptr_t nAligned = ( (uintptr_t)pRaw + _HEADER_BYTES + nAlign - 1 ) & ~( (uintptr_t)nAlign - 1 );
+			_Block_t *pSecond = (_Block_t *)nAligned - 1;
+			pSecond->nState = _STATE_ALIGNED;
+			pSecond->nBack = (uint32_t)( nAligned - (uintptr_t)pRaw );
+			pMem = (void *)nAligned;
+		}
+	}
+	pthread_mutex_unlock( &_Lock );
+
+	if( !pMem ) {
+		fprintf( stderr, "[ma] FAILED: memory window: out of memory for %zu bytes\n", nBytes );
+	}
+	return pMem;
+}
+
+extern "C" void ma_window_Free( void *pMem ) {
+	if( !pMem ) {
+		return;
+	}
+
+	pthread_mutex_lock( &_Lock );
+	if( !_InArena( pMem ) ) {
+		pthread_mutex_unlock( &_Lock );
+		free( pMem );
+		return;
+	}
+
+	_Block_t *pBlock = _BlockOf( pMem );
+	_Block_t *pNext = _Next( pBlock );
+
+	if( pNext->nState == _STATE_FREE ) {
+		_BinRemove( pNext );
+		pBlock->nBytes += pNext->nBytes;
+	}
+	if( pBlock->nPrevBytes ) {
+		_Block_t *pPrev = _Prev( pBlock );
+		if( pPrev->nState == _STATE_FREE ) {
+			_BinRemove( pPrev );
+			pPrev->nBytes += pBlock->nBytes;
+			pBlock->nState = 0;
+			pBlock = pPrev;
+		}
+	}
+	_Next( pBlock )->nPrevBytes = pBlock->nBytes;
+	_BinInsert( pBlock );
+	pthread_mutex_unlock( &_Lock );
+}
+
+extern "C" void *ma_window_Malloc( size_t nBytes ) {
+	return ma_window_Alloc( nBytes, 16 );
+}
+
+extern "C" void *ma_window_Calloc( size_t nCount, size_t nBytes ) {
+	size_t nTotal = nCount * nBytes;
+	void *pMem;
+
+	if( nBytes && nTotal / nBytes != nCount ) {
+		return NULL;
+	}
+	pMem = ma_window_Alloc( nTotal, 16 );
+	if( pMem ) {
+		memset( pMem, 0, nTotal );
+	}
+	return pMem;
+}
+
+extern "C" void *ma_window_Realloc( void *pMem, size_t nBytes ) {
+	size_t nOldBytes;
+	void *pNew;
+
+	if( !pMem ) {
+		return ma_window_Alloc( nBytes, 16 );
+	}
+
+	pthread_mutex_lock( &_Lock );
+	if( _InArena( pMem ) ) {
+		_Block_t *pBlock = _BlockOf( pMem );
+		nOldBytes = (size_t)( (uint8_t *)pBlock + pBlock->nBytes - (uint8_t *)pMem );
+	} else {
+		nOldBytes = malloc_size( pMem );
+	}
+	pthread_mutex_unlock( &_Lock );
+
+	pNew = ma_window_Alloc( nBytes, 16 );
+	if( pNew ) {
+		memcpy( pNew, pMem, nOldBytes < nBytes ? nOldBytes : nBytes );
+		ma_window_Free( pMem );
+	}
+	return pNew;
+}
+
+extern "C" char *ma_window_Strdup( const char *pszText ) {
+	size_t nBytes = strlen( pszText ) + 1;
+	char *pszCopy = (char *)ma_window_Alloc( nBytes, 16 );
+
+	if( pszCopy ) {
+		memcpy( pszCopy, pszText, nBytes );
+	}
+	return pszCopy;
+}
+
+extern "C" int ma_window_Contains( const void *pAddress ) {
+	return (uintptr_t)pAddress >= _WINDOW_BASE && (uintptr_t)pAddress < _WINDOW_END;
+}
+
+// ma_window_CallOnStack( pStackTop, pFcn, pArg ) moves the stack pointer to pStackTop, calls
+// pFcn( pArg ), moves the stack pointer back and returns the result of pFcn.
+extern "C" int ma_window_CallOnStack( void *pStackTop, int (*pFcn)( void *pArg ), void *pArg );
+__asm__(
+	".text\n"
+	".globl _ma_window_CallOnStack\n"
+	".p2align 2\n"
+	"_ma_window_CallOnStack:\n"
+	"	stp x29, x30, [sp, #-32]!\n"
+	"	mov x29, sp\n"
+	"	str x19, [sp, #16]\n"
+	"	mov x19, sp\n"
+	"	mov sp, x0\n"
+	"	mov x0, x2\n"
+	"	blr x1\n"
+	"	mov sp, x19\n"
+	"	ldr x19, [sp, #16]\n"
+	"	ldp x29, x30, [sp], #32\n"
+	"	ret\n"
+);
+
+extern "C" int ma_window_RunOnWindowStack( int (*pFcn)( void *pArg ), void *pArg ) {
+	size_t nPageBytes = (size_t)getpagesize();
+	uint8_t *pStack = (uint8_t *)ma_window_Alloc( _STACK_BYTES, nPageBytes );
+
+	if( !pStack ) {
+		return 1;
+	}
+
+	// The lowest page is made unreadable, so that a stack overflow stops the program
+	// instead of writing into the heap.
+	mprotect( pStack, nPageBytes, PROT_NONE );
+
+	return ma_window_CallOnStack( pStack + _STACK_BYTES, pFcn, pArg );
+}
+
+static int _nSelfCheckData;
+
+extern "C" int ma_window_SelfCheck( void ) {
+	int nStackData = 0;
+	void *pHeap = ma_window_Alloc( 64, 16 );
+	void *pLargeHeap = ma_window_Alloc( 8u * 1024u * 1024u, 16 );
+	const void *apAddress[] = { (const void *)&ma_window_SelfCheck, &_nSelfCheckData, &nStackData, pHeap, pLargeHeap };
+	static const char *apszName[] = { "code", "data", "stack", "heap", "large heap" };
+	int bGood = 1;
+	size_t i;
+
+	for( i = 0; i < sizeof(apAddress) / sizeof(apAddress[0]); i++ ) {
+		if( !ma_window_Contains( apAddress[i] ) ) {
+			fprintf( stderr, "[ma] FAILED: memory window: %s is at %p, outside 4 GB to 8 GB\n", apszName[i], apAddress[i] );
+			bGood = 0;
+		}
+	}
+	printf( "[ma] memory window: code %p data %p stack %p heap %p, heap region %p + %zu MB\n",
+		apAddress[0], apAddress[1], apAddress[2], apAddress[3], (void *)_pArena, _nArenaBytes >> 20 );
+
+	ma_window_Free( pLargeHeap );
+	ma_window_Free( pHeap );
+	return bGood;
+}
+
+// These replace the global operators for the program only. CMake links the program with
+// -unexported_symbol for them, so the system libraries and DXVK keep the operators of the
+// C++ library.
+
+void *operator new( size_t nBytes ) {
+	void *pMem = ma_window_Alloc( nBytes, 16 );
+	if( !pMem ) {
+		_Fatal( "operator new failed", NULL );
+	}
+	return pMem;
+}
+void *operator new[]( size_t nBytes ) { return operator new( nBytes ); }
+void *operator new( size_t nBytes, const std::nothrow_t & ) noexcept { return ma_window_Alloc( nBytes, 16 ); }
+void *operator new[]( size_t nBytes, const std::nothrow_t & ) noexcept { return ma_window_Alloc( nBytes, 16 ); }
+void operator delete( void *pMem ) noexcept { ma_window_Free( pMem ); }
+void operator delete[]( void *pMem ) noexcept { ma_window_Free( pMem ); }
+void operator delete( void *pMem, const std::nothrow_t & ) noexcept { ma_window_Free( pMem ); }
+void operator delete[]( void *pMem, const std::nothrow_t & ) noexcept { ma_window_Free( pMem ); }

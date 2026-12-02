@@ -84,7 +84,7 @@ static void _fstorage_SaveDir( u16 *pu16Out )
 	CreateDirectoryW( (LPCWSTR)pu16Out, NULL );
 }
 
-static void _fstorage_ProfilePath( u16 *pu16Out, const u16 *pwszName )
+static void _fstorage_ProfilePath( u16 *pu16Out, cwchar *pwszName )
 {
 	u16 wszDir[ MAX_PATH ];
 	_fstorage_SaveDir( wszDir );
@@ -148,7 +148,7 @@ static void _fstorage_MigrateProfiles( void )
 	FindClose( hFind );
 }
 
-FStorage_Error_e _fstorage_ReadWriteProfile( BOOL bRead, FStorage_DeviceID_e oeID, const u16 *pwszName, u32 uPosition, void *puBuff, u32 uBuffSize )
+FStorage_Error_e _fstorage_ReadWriteProfile( BOOL bRead, FStorage_DeviceID_e oeID, cwchar *pwszName, u32 uPosition, void *puBuff, u32 uBuffSize )
 {
 	FASSERT_MSG( _bModuleInstalled,                          "[ FSTORAGE ] Error: System not installed !!!" );
 	FASSERT_MSG( FSTORAGE_DEVICE_ID_XB_PC_HD == oeID,        "[ FSTORAGE ] Error: Invalid device ID !!!" );
@@ -473,7 +473,7 @@ const FStorage_DeviceInfo_t *fstorage_GetDeviceInfo( u32 uIndex )
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
-FStorage_Error_e fstorage_CreateProfile( FStorage_DeviceID_e oeID, const u16 *pwszName, u32 uSize )
+FStorage_Error_e fstorage_CreateProfile( FStorage_DeviceID_e oeID, cwchar *pwszName, u32 uSize )
 {
 	FASSERT_MSG( _bModuleInstalled,                            "[ FSTORAGE ] Error: System not installed !!!" );
 	FASSERT_MSG( FSTORAGE_DEVICE_ID_XB_PC_HD == oeID,          "[ FSTORAGE ] Error: Invalid device ID !!!" );
@@ -529,7 +529,7 @@ FStorage_Error_e fstorage_CreateProfile( FStorage_DeviceID_e oeID, const u16 *pw
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
-FStorage_Error_e fstorage_DeleteProfile( FStorage_DeviceID_e oeID, const u16 *pwszName )
+FStorage_Error_e fstorage_DeleteProfile( FStorage_DeviceID_e oeID, cwchar *pwszName )
 {
 	FASSERT_MSG( _bModuleInstalled,                            "[ FSTORAGE ] Error: System not installed !!!" );
 	FASSERT_MSG( FSTORAGE_DEVICE_ID_XB_PC_HD == oeID,          "[ FSTORAGE ] Error: Invalid device ID !!!" );
@@ -578,7 +578,7 @@ FStorage_Error_e fstorage_DeleteProfile( FStorage_DeviceID_e oeID, const u16 *pw
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
-FStorage_Error_e fstorage_ValidateProfile( FStorage_DeviceID_e oeID, const u16 *pwszName, BOOL bUpdateSignature, BOOL *pbIsValid /* = NULL */ )
+FStorage_Error_e fstorage_ValidateProfile( FStorage_DeviceID_e oeID, cwchar *pwszName, BOOL bUpdateSignature, BOOL *pbIsValid /* = NULL */ )
 {
 	FASSERT_MSG( _bModuleInstalled,                            "[ FSTORAGE ] Error: System not installed !!!" );
 	FASSERT_MSG( FSTORAGE_DEVICE_ID_XB_PC_HD == oeID,          "[ FSTORAGE ] Error: Invalid device ID !!!" );
@@ -656,7 +656,7 @@ FStorage_Error_e fstorage_GetProfileInfos( FStorage_DeviceID_e oeID,
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
-FStorage_Error_e fstorage_SetProfileIcon( FStorage_DeviceID_e oeID, const u16 *pwszName, void *puIcon, u32 uIconSize )
+FStorage_Error_e fstorage_SetProfileIcon( FStorage_DeviceID_e oeID, cwchar *pwszName, void *puIcon, u32 uIconSize )
 {
 	FASSERT_MSG( _bModuleInstalled,                            "[ FSTORAGE ] Error: System not installed !!!" );
 	FASSERT_MSG( FSTORAGE_DEVICE_ID_XB_PC_HD == oeID,          "[ FSTORAGE ] Error: Invalid device ID !!!" );
@@ -672,7 +672,7 @@ FStorage_Error_e fstorage_SetProfileIcon( FStorage_DeviceID_e oeID, const u16 *p
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
-FStorage_Error_e fstorage_ReadProfile( FStorage_DeviceID_e oeID, const u16 *pwszName, u32 uPosition, void *puBuff, u32 uBuffSize )
+FStorage_Error_e fstorage_ReadProfile( FStorage_DeviceID_e oeID, cwchar *pwszName, u32 uPosition, void *puBuff, u32 uBuffSize )
 {
 	return _fstorage_ReadWriteProfile( TRUE, oeID, pwszName, uPosition, puBuff, uBuffSize );
 
@@ -680,7 +680,7 @@ FStorage_Error_e fstorage_ReadProfile( FStorage_DeviceID_e oeID, const u16 *pwsz
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
-FStorage_Error_e fstorage_WriteProfile( FStorage_DeviceID_e oeID, const u16 *pwszName, u32 uPosition, void *puBuff, u32 uBuffSize )
+FStorage_Error_e fstorage_WriteProfile( FStorage_DeviceID_e oeID, cwchar *pwszName, u32 uPosition, void *puBuff, u32 uBuffSize )
 {
 	return _fstorage_ReadWriteProfile( FALSE, oeID, pwszName, uPosition, puBuff, uBuffSize );
 

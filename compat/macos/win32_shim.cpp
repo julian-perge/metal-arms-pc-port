@@ -1034,6 +1034,10 @@ LONG InterlockedCompareExchange( LONG volatile *pn, LONG nExchange, LONG nCompar
 	return __sync_val_compare_and_swap( pn, nComparand, nExchange );
 }
 
+LONG InterlockedExchangeAdd( LONG volatile *pn, LONG nValue ) {
+	return __sync_fetch_and_add( pn, nValue );
+}
+
 
 //////////////////////////////////////////////////////////////////////////////////////
 // Paths:
@@ -2865,6 +2869,8 @@ LPVOID VirtualAlloc( LPVOID pAddress, SIZE_T nBytes, DWORD nType, DWORD nProtect
 		SetLastError( ERROR_NOT_ENOUGH_MEMORY );
 		return NULL;
 	}
+	// Windows hands out zeroed pages, and ma_window_Alloc() can return memory that was used before.
+	memset( pMemory, 0, nBytes );
 	if( _PosixProtection( nProtect ) != ( PROT_READ | PROT_WRITE ) ) {
 		mprotect( pMemory, nBytes, _PosixProtection( nProtect ) );
 	}
@@ -2872,8 +2878,17 @@ LPVOID VirtualAlloc( LPVOID pAddress, SIZE_T nBytes, DWORD nType, DWORD nProtect
 }
 
 BOOL VirtualFree( LPVOID pAddress, SIZE_T nBytes, DWORD nType ) {
-	// ma_window_Alloc() has no free function, so the memory stays allocated.
-	return pAddress != NULL;
+	if( !pAddress ) {
+		return FALSE;
+	}
+	if( nType & MEM_RELEASE ) {
+		// The heap writes its own data into a freed block, so the block must be writable again.
+		// The allocator keeps the block size, and nBytes is 0 for MEM_RELEASE as on Windows.
+		size_t nPageBytes = (size_t)getpagesize();
+		mprotect( pAddress, nPageBytes, PROT_READ | PROT_WRITE );
+		ma_window_Free( pAddress );
+	}
+	return TRUE;
 }
 
 BOOL VirtualProtect( LPVOID pAddress, SIZE_T nBytes, DWORD nProtect, PDWORD pnOldProtect ) {
@@ -2897,6 +2912,23 @@ BOOL VirtualProtect( LPVOID pAddress, SIZE_T nBytes, DWORD nProtect, PDWORD pnOl
 //////////////////////////////////////////////////////////////////////////////////////
 // COM and startup:
 //////////////////////////////////////////////////////////////////////////////////////
+
+// File mapping is not implemented. The movie player is the only caller, and it reads the file
+// in the normal way when CreateFileMappingA() returns NULL.
+HANDLE CreateFileMappingA( HANDLE hFile, LPSECURITY_ATTRIBUTES pSecurity, DWORD nProtect, DWORD nMaxSizeHigh, DWORD nMaxSizeLow, LPCSTR pszName ) {
+	SetLastError( ERROR_NOT_ENOUGH_MEMORY );
+	return NULL;
+}
+
+LPVOID MapViewOfFile( HANDLE hMapping, DWORD nAccess, DWORD nOffsetHigh, DWORD nOffsetLow, SIZE_T nBytes ) {
+	SetLastError( ERROR_INVALID_HANDLE );
+	return NULL;
+}
+
+BOOL UnmapViewOfFile( LPCVOID pView ) {
+	SetLastError( ERROR_INVALID_ADDRESS );
+	return FALSE;
+}
 
 HRESULT CoInitialize( LPVOID pReserved ) {
 	return S_OK;
