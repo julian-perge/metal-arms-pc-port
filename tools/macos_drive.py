@@ -102,7 +102,7 @@ def put(path, text):
 
 
 class Game:
-    def __init__(self, binary, stage, env):
+    def __init__(self, binary, stage, env, video=""):
         self.stage = Path(stage).resolve()
         allowed = (ROOT / "build" / "check").resolve()
         if self.stage == allowed or not self.stage.is_relative_to(allowed):
@@ -114,7 +114,7 @@ class Game:
         shutil.copy2(binary, self.stage / binary.name)
         os.symlink((ROOT / "assets").resolve(), self.stage / "assets")
         # No [Paths] Level key: the check must take the route of a player.
-        (self.stage / "ma_win.ini").write_text("[Video]\nWidth=1280\nHeight=960\nColorBits=32\nFullscreen=0\n")
+        (self.stage / "ma_win.ini").write_text("[Video]\nWidth=1280\nHeight=960\nColorBits=32\nFullscreen=0\n" + video)
         self.log = self.stage / "game.log"
         self.log.write_text("")
         full = {k: v for k, v in os.environ.items() if k not in SCRUBBED}
@@ -452,15 +452,16 @@ def ground_lines(text, start, end):
             for m in GROUND_RE.finditer(text, start, end)]
 
 
-def slide(args):
-    """Walks Glitch forward, releases the stick and measures the frame rate, the air frames and the stop distance."""
-    drop_old(args.evidence, ["slide.log", "slide.txt"])
-    stage = Path(args.stage).resolve()
-    script = ScriptPad(stage.parent / "slide-pad.txt")
-    vpad = VirtualPad(stage.parent / "slide-virtual-pad.txt")
+def slide_run(args, name, cap, report):
+    """One game run with the frame rate cap given: walks Glitch forward, releases the stick and measures the
+    frame rate, the air frames and the stop distance. Returns True when it could measure."""
+    stage = Path(args.stage).resolve().parent / f"slide-{name}"
+    script = ScriptPad(stage.parent / f"slide-{name}-pad.txt")
+    vpad = VirtualPad(stage.parent / f"slide-{name}-virtual-pad.txt")
     game = Game(args.bin, stage, {"MA_PAD_SCRIPT": str(script.path), "MA_VIRTUAL_PAD": str(vpad.path),
-                                  "MA_POS_TRACE": "1", "MA_GROUND_TRACE": "1"})
-    report = []
+                                  "MA_POS_TRACE": "1", "MA_GROUND_TRACE": "1"}, video=f"FrameRateCap={cap}\n")
+    report.append(f"--- FrameRateCap={cap} ---")
+    say(report[-1])
 
     def tell(text):
         say(text)
@@ -473,43 +474,43 @@ def slide(args):
     try:
         if not game.wait(lambda: "[ma] input: virtual pad attached" in game.text(), 30):
             tell("FAIL: SDL attached no virtual gamepad")
-            return 1
+            return False
         if not game.wait(lambda: VPAD_NAME in pad_opened(game), 10):
             tell(f"FAIL: the game did not open the virtual gamepad through SDL (opened: {pad_opened(game)})")
-            return 1
+            return False
         if to_level(game, script) is None or not skip_cutscene(game, script):
-            return 1
+            return False
         script.press("NONE")
         if not game.wait(lambda: (d := travel(game, 2.0)) is not None and d <= STILL_MAX_FEET, 120):
             tell("FAIL: the position of Glitch did not settle (or the game logged no position)")
-            return 1
+            return False
         if not vpad.send(game, lx=0.0, ly=-1.0):
             tell("FAIL: the game logged no stick state from the virtual gamepad")
-            return 1
+            return False
         walk_start = acked()
         time.sleep(SLIDE_WALK_SECONDS)
         if not vpad.send(game):
             tell("FAIL: the game logged no release of the stick")
-            return 1
+            return False
         stop_start = acked()
         time.sleep(SLIDE_STOP_SECONDS)
         text = game.text()
         if paused(game):
             report.append("FAIL: the pause screen opened in the level")
-            return 1
+            return False
         walk = ground_lines(text, walk_start, stop_start)
         stop = ground_lines(text, stop_start, len(text))
         if len(walk) < 10 or len(stop) < 10:
             tell("FAIL: the game logged too few ground trace lines (MA_GROUND_TRACE is missing from this build, "
                  "or the player does not control Glitch)")
-            return 1
+            return False
 
         frames = walk + stop
         secs = sum(f[1] for f in frames)
         dts = sorted(f[1] for f in frames if f[1] > 0)
         if len(dts) < len(frames) // 2:
             tell("FAIL: most frames have a game time of 0, so the game was frozen and nothing can be measured")
-            return 1
+            return False
         median = dts[len(dts) // 2]
         tell(f"  frame rate: {len(frames) / secs:.1f} fps over {secs:.2f} s of game time, "
              f"median frame {median * 1000:.2f} ms ({1 / median:.0f} fps), shortest {dts[0] * 1000:.2f} ms")
@@ -519,7 +520,7 @@ def slide(args):
         flat = rise <= FLAT_MAX_RISE
         if walked < MOVE_MIN_FEET:
             tell(f"FAIL: the stick moved Glitch only {walked:.2f} feet")
-            return 1
+            return False
         walk_air = sum(f[2] for f in walk)
         stop_air = sum(f[2] for f in stop)
         tell(f"  walk: {walked:.2f} feet in {sum(f[1] for f in walk):.2f} s of game time, height change {rise:.2f} feet "
@@ -585,11 +586,23 @@ def slide(args):
             tell("  result: no part of the run was on flat ground, so the frame-rate guess cannot be judged")
         elif not runs and not slippery:
             tell("  result: the numbers support neither guess: Glitch stayed on the ground and the floor is not SLIPPERY")
-        tell("PASS: slide measured")
+        tell(f"PASS: slide measured with FrameRateCap={cap}")
+        return True
+    finally:
+        keep_log(game, args.evidence, f"slide-{name}.log")
+
+
+def slide(args):
+    """Measures the slide twice: with the default frame rate cap of 60, and with no cap."""
+    drop_old(args.evidence, ["slide.txt", "slide-60.log", "slide-uncapped.log"])
+    report = []
+    try:
+        for name, cap in (("60", 60), ("uncapped", 0)):
+            if not slide_run(args, name, cap, report):
+                return 1
         return 0
     finally:
         (Path(args.evidence) / "slide.txt").write_text("\n".join(report) + "\n")
-        keep_log(game, args.evidence, "slide.log")
 
 
 def main():

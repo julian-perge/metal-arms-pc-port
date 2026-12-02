@@ -17,7 +17,8 @@
 # slide  A measurement, not part of all. Glitch walks forward for 2 s with the virtual
 #        gamepad, the stick is released, and the mode reports the frame rate, the frames in
 #        which Glitch was in the air, the stop distance and the surface types under him. It
-#        fails only when it cannot measure. The numbers go to <evidence>/slide.txt.
+#        runs the game twice: with FrameRateCap=60 in ma_win.ini, and with no cap. It fails
+#        only when it cannot measure. The numbers go to <evidence>/slide.txt.
 #
 # Evidence goes to $MA_EVIDENCE_DIR, or build/evidence when that is unset. Each mode prints
 # PASS or FAIL lines and exits 0 only when every criterion of the mode passed. The checks
