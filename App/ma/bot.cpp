@@ -2319,6 +2319,8 @@ void CBot::_ClearDataMembers( void ) {
 	m_LastStickyEntityPos.Zero();
 	m_pStickyEntity = NULL;
 	m_pszStickyEntityBoneName = NULL;
+	m_pRecentStickyEntity = NULL;
+	m_nRecentStickyLoopTicks = 0;
 
 	m_fUnitTorsoTwistBlend = 0.0f;
 	m_fUnitReloadSingleBlend = 0.0f;
@@ -2978,6 +2980,25 @@ void CBot::ApplyVelocityImpulse_WS( const CFVec3A &rVelocityImpulseVec_WS ) {
 		m_ImpulseVelocity_WS.Add( rVelocityImpulseVec_WS );
 		FMATH_SETBITMASK( m_nBotFlags, BOTFLAG_VELOCITY_IMPULSE_VALID );
 	}
+}
+
+
+// A jump lets go of the entity the bot stands on. A lift counts every bot that does not stand on it as
+// something in its way, so a jump on a descending lift used to send the lift back up, and some level
+// scripts never send it down again. So a bot counts as riding an entity for fGraceSecs of game time after
+// it last stood on it. A checkpoint restore that turns game time back ends the grace time.
+BOOL CBot::IsRidingEntity( const CEntity *pEntity, f32 fGraceSecs ) const {
+	FASSERT( IsCreated() );
+
+	if( m_pStickyEntity == pEntity ) {
+		return TRUE;
+	}
+
+	if( ( pEntity == NULL ) || ( m_pRecentStickyEntity != pEntity ) || ( FLoop_nTotalLoopTicks < m_nRecentStickyLoopTicks ) ) {
+		return FALSE;
+	}
+
+	return ( (f32)( FLoop_nTotalLoopTicks - m_nRecentStickyLoopTicks ) * FLoop_fSecsPerTick ) <= fGraceSecs;
 }
 
 
@@ -4676,6 +4697,8 @@ void CBot::HandleCollision( void ) {
 		// Force state+ground when we are standing on an entity (our sticky parent)...
 		m_nState = STATE_GROUND;
 		m_LastStickyEntityPos = m_pStickyEntity->MtxToWorld()->m_vPos;
+		m_pRecentStickyEntity = m_pStickyEntity;
+		m_nRecentStickyLoopTicks = FLoop_nTotalLoopTicks;
 	}
 	if( m_nBotFlags&BOTFLAG_GLUED_TO_PARENT ) {
 		// If we are Glitch and are panicking, this is multiplayer, and we want

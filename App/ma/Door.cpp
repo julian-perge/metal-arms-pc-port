@@ -2377,7 +2377,8 @@ BOOL CDoorEntity::LiftPathBlockedCallback(CFWorldTracker *pTracker, FVisVolume_t
 		//
 		// Is that bot blocking my way
 		//
-		if (pBot->GetStickyEntity() != s_pCollLift)
+		// A rider who jumps still counts as riding for 2 s (see CBot::IsRidingEntity).
+		if (!pBot->IsRidingEntity( s_pCollLift, 2.0f ))
 		{
 			CFVec3A LiftPos_WS = s_pCollLift->GetBoundingSphere_WS().m_Pos;
 			CFVec3A DeltaToBot;
