@@ -205,9 +205,9 @@ SDL virtual gamepad, and reads the frames and the log that the game writes.
 | Mode | What it proved on an M2 Pro |
 |---|---|
 | `build` | `./build.sh` exits 0 and the result is a Mach-O 64-bit arm64 executable. |
-| `title` | The boot logos play and the main menu is drawn with its 3D scene. |
-| `level` | A new game from the menus loads the first campaign level (`WEDMmines01`, "Seal the Mines") and draws it: 1780 draw calls in the judged frame. |
-| `pad` | The left stick of an SDL virtual gamepad moved Glitch 49.83 feet in 3 s. With no input he did not move. |
+| `title` | The game reaches the main menu and draws it with its 3D scene: about 3500 draw calls in the judged frame. |
+| `level` | A new game from the menus loads the first campaign level (`WEDMmines01`, "Seal the Mines") and draws it: about 1800 draw calls in the judged frame. |
+| `pad` | The left stick of an SDL virtual gamepad moved Glitch more than 35 feet in 3 s. With no input he did not move. |
 
 Not tested on macOS: a real gamepad, the keyboard and the mouse, sound (the
 checks run with `MA_MUTE=1` and open no audio device), play past the first

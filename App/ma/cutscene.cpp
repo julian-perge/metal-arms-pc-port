@@ -167,7 +167,7 @@ BOOL cutscene_Start( cutscene_Handle_t hCutscene, f32 fNormalizedVolume ){
 
 		_bStarted = TRUE;
 
-		// tools/check_macos.sh skips the movie with START while it plays, as a player can.
+		// tools/macos_drive.py reads this line and the end line to know when a movie plays.
 		DEVPRINTF( "[ma] cutscene: start '%s'\n", pCutsceneStruct->szFilename );
 	}
 

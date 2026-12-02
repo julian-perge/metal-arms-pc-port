@@ -30,6 +30,7 @@ What the game must do for this driver, in every build configuration:
 - "[ma] direct level load" when a level is loaded without the menus.
 - "[ma] cutscene: start '<file>'" when a movie of a level starts, and "[ma] cutscene: end" when
   it ends or the player skips it.
+- "[ma] pause screen: open" when the pause screen opens.
 - Ignore a pad file that it cannot parse. MA_MUTE=1: open no sound device.
 """
 import argparse
@@ -68,6 +69,7 @@ VPAD_NAME = "Metal Arms virtual pad"
 CRASH_RE = re.compile(r"\*\*\* CRASH \*\*\*|^\[ma\] (crash|fatal)|fang_Startup FAILED|_GameInit: FAILED"
                       r"|gameloop_Start returned 0|FANG ASSERT", re.M | re.I)
 DIRECT_LOAD_RE = re.compile(r"^\[ma\] direct level load", re.M)
+PAUSE_MARK = "[ma] pause screen: open"
 CUTSCENE_RE = re.compile(r"^\[ma\] cutscene: (start|end)", re.M)
 # Switches from the caller's shell that would press buttons or change the route or the data on their own.
 SCRUBBED = ("MA_PAD_SCRIPT", "MA_VIRTUAL_PAD", "MA_LEVEL", "MA_POS_TRACE", "MA_CAPTURE_DIR", "MA_CAPTURE_EVERY", "MA_LOG",
@@ -253,23 +255,39 @@ def to_level(game, pad):
 
 
 def skip_cutscene(game, pad):
-    """Skips the intro movie of the level with START, as a player can. The movie runs for minutes.
+    """Skips the intro movie of the level with one START press. The movie runs for minutes.
 
-    START outside a movie opens the pause menu, so each press follows a fresh look at the log.
+    START outside a movie opens the pause menu. The last A press of the menu walk can also end the
+    movie, so the pad is released first, and START is pressed only when the movie still plays after
+    the game took the release.
     """
     def playing():
         marks = CUTSCENE_RE.findall(game.text())
         return bool(marks) and marks[-1] == "start"
 
     game.wait(playing, 5)  # the movie starts some frames after the load marker
-    end = time.monotonic() + 60
-    while playing():
-        if not game.alive() or time.monotonic() > end:
-            say(f"FAIL: the intro movie of the level did not end ({game.why_dead() if not game.alive() else 'timeout'})")
-            return False
+    if not playing():
+        return True
+    pad.press("NONE")
+    released = f"[ma] input: pad script seq={pad.seq} token=NONE"
+    if not game.wait(lambda: released in game.text(), 10):
+        say("FAIL: the game did not take the release of the scripted pad during the intro movie")
+        return False
+    time.sleep(1)
+    if playing():
         pad.press("START")
-        game.wait(lambda: not playing(), 3)
+    if game.wait(lambda: not playing(), 30) is None:
+        say(f"FAIL: the intro movie of the level did not end ({game.why_dead() if not game.alive() else 'timeout'})")
+        return False
     return True
+
+
+def paused(game):
+    """Says FAIL and returns True when the pause screen opened: a check presses no button in the level."""
+    if PAUSE_MARK in game.text():
+        say("FAIL: the pause screen opened in the level")
+        return True
+    return False
 
 
 def title(args):
@@ -305,12 +323,14 @@ def level(args):
         loaded = to_level(game, pad)
         if loaded is None or not skip_cutscene(game, pad):
             return 1
-        # The level fades in from black for about a second, so the judged frame is the seventh
-        # capture with the scene in it (3 s after the first one).
+        # The level fades in from black, and the third capture with the scene in it was still dark
+        # in one run. The check waits for seven such captures and judges the newest one.
         shots = game.wait(lambda: [c for c in game.captures(loaded) if c[1] >= LEVEL_MIN_DRAWS][6:], 60)
         if not shots:
             seen = [c[1] for c in game.captures(loaded)]
             say(f"FAIL: no frame with at least {LEVEL_MIN_DRAWS} draw calls after the load (draw counts seen: {seen[-8:]})")
+            return 1
+        if paused(game):
             return 1
         frame, draws, tris, path = shots[-1]
         say(f"PASS: frame {frame} of the level has {draws} draw calls and {tris} triangles")
@@ -375,8 +395,12 @@ def pad_run(args, name, hold_stick):
         if dist is None:
             say("FAIL: the game logged no position of Glitch")
             return None
+        if paused(game):
+            return None
+        # The game opens no real controller in a run with MA_VIRTUAL_PAD. This test fails the check
+        # when that rule breaks.
         if others := [o for o in pad_opened(game) if o != VPAD_NAME]:
-            say(f"FAIL: another controller is connected ({others[0]}), so the stick state can come from it")
+            say(f"FAIL: the game opened another controller ({others[0]}), so the stick state can come from it")
             return None
         say(f"  {name}: Glitch moved {still:.2f} feet in 3 s with no input, then {dist:.2f} feet in 3 s "
             f"({'stick held forward' if hold_stick else 'no input'})")

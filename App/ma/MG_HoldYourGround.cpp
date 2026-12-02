@@ -107,7 +107,7 @@ typedef struct {
 
 	// Retail 1.20 expanded Mini_Game to 104 fields. Fields 0-61 above match
 	// the leak layout; the remaining 42 fields are unused by this code but
-	// must be present so sizeof(_InitData_t)/4 == retail nNumFields.
+	// must be present so the structure has one member for each retail field.
 	cchar *pszLGExplosion;		// [62] LargeRatExplosion
 	cchar *pszPred1;			// [63]
 	cchar *pszPred2;			// [64]
