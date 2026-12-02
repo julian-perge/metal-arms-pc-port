@@ -1,0 +1,58 @@
+#!/usr/bin/env bash
+# Proof that the 32-bit Windows build still compiles and links.
+#
+#   tools/check_windows_build.sh
+#
+# Cross-compiles ma_win.exe with i686 mingw-w64 in a fresh build folder and passes only when
+# `file` reports a PE32 executable for Intel 80386. It proves compile and link only: the exe
+# is not run.
+#
+# MA_TOOLS names the folder that holds bin/i686-w64-mingw32-gcc. When it is unset, the script
+# uses the Homebrew mingw-w64 (`brew install mingw-w64`).
+set -uo pipefail
+cd "$(dirname "$0")/.."
+
+fail() { echo "FAIL: $*"; exit 1; }
+pass() { echo "PASS: $*"; }
+
+TOOLS="${MA_TOOLS:-}"
+if [ -z "$TOOLS" ]; then
+    command -v brew >/dev/null 2>&1 || fail "MA_TOOLS is unset and Homebrew is not installed"
+    TOOLS="$(brew --prefix mingw-w64 2>/dev/null)/toolchain-i686"
+fi
+[ -x "$TOOLS/bin/i686-w64-mingw32-g++" ] || fail "no i686-w64-mingw32-g++ in $TOOLS/bin (set MA_TOOLS, or run: brew install mingw-w64)"
+pass "compiler: $("$TOOLS/bin/i686-w64-mingw32-g++" --version | head -n 1)"
+
+BUILD="build/check-windows"
+rm -rf "$BUILD"
+mkdir -p "$BUILD"
+GEN=()
+command -v ninja >/dev/null 2>&1 && GEN=(-G Ninja)
+
+# A shell that exports CFLAGS with macOS include folders makes the mingw headers collide with
+# the macOS ones, so the compiler flag variables are removed for this build.
+run() { env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS MA_TOOLS="$TOOLS" "$@"; }
+
+echo "--- configure (log: $BUILD/configure.log) ---"
+run cmake -S . -B "$BUILD" "${GEN[@]}" -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-mingw-i686.cmake -DMA_WINGC=ON > "$BUILD/configure.log" 2>&1
+rc=$?
+tail -n 4 "$BUILD/configure.log"
+[ "$rc" -eq 0 ] || fail "cmake configure exited $rc"
+
+echo "--- build (log: $BUILD/build.log) ---"
+run cmake --build "$BUILD" -j "$(getconf _NPROCESSORS_ONLN)" > "$BUILD/build.log" 2>&1
+rc=$?
+if [ "$rc" -ne 0 ]; then
+    grep -n -E "error|FAILED|undefined reference" "$BUILD/build.log" | head -n 40
+    fail "cmake --build exited $rc"
+fi
+tail -n 1 "$BUILD/build.log"
+
+EXE="$BUILD/ma_win.exe"
+[ -f "$EXE" ] || fail "no $EXE after the build"
+kind="$(file -b "$EXE")"
+case "$kind" in
+    PE32\ executable*Intel\ 80386*) pass "$EXE: $kind" ;;
+    *) fail "$EXE is not a PE32 executable for Intel 80386: $kind" ;;
+esac
+pass "Windows build compiles and links (not run)"

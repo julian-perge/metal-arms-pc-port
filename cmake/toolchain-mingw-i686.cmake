@@ -1,7 +1,20 @@
 set(CMAKE_SYSTEM_NAME Windows)
 set(CMAKE_SYSTEM_PROCESSOR i686)
 
-set(MA_TOOLS /workspaces/ma/tools)
+# MA_TOOLS is the folder that holds bin/i686-w64-mingw32-gcc. Set it with
+# -DMA_TOOLS=<folder> or with the MA_TOOLS environment variable. The default is
+# the path inside the container that the port was first built in.
+if(NOT MA_TOOLS)
+  if(DEFINED ENV{MA_TOOLS} AND NOT "$ENV{MA_TOOLS}" STREQUAL "")
+    set(MA_TOOLS "$ENV{MA_TOOLS}")
+  else()
+    set(MA_TOOLS /workspaces/ma/tools)
+  endif()
+endif()
+set(MA_TOOLS "${MA_TOOLS}" CACHE PATH "Folder that holds bin/i686-w64-mingw32-gcc")
+# CMake runs this file again inside each compiler test project. Without this
+# line a -DMA_TOOLS value would not reach those projects.
+list(APPEND CMAKE_TRY_COMPILE_PLATFORM_VARIABLES MA_TOOLS)
 
 set(CMAKE_C_COMPILER   ${MA_TOOLS}/bin/i686-w64-mingw32-gcc)
 set(CMAKE_CXX_COMPILER ${MA_TOOLS}/bin/i686-w64-mingw32-g++)
