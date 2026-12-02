@@ -394,6 +394,55 @@ extern "C" char *ma_window_Strdup( const char *pszText ) {
 	return pszCopy;
 }
 
+#define _OUTSIDE_FIRST		0xF0000000u
+#define _OUTSIDE_MAX		( 1u << 20 )
+#define _OUTSIDE_HASH_SLOTS	( 1u << 21 )
+
+static pthread_mutex_t _OutsideLock = PTHREAD_MUTEX_INITIALIZER;
+static const void **_apOutsideTarget;		// The address of each number, in the order of first use.
+static uint32_t *_anOutsideHash;			// An open hash table from an address to its number plus one.
+static uint32_t _nOutsideCount;
+
+extern "C" uint32_t ma_window_OutsideHandle( const void *pTarget ) {
+	uint32_t nSlot, nIndex;
+
+	pthread_mutex_lock( &_OutsideLock );
+	if( !_apOutsideTarget ) {
+		_apOutsideTarget = (const void **)calloc( _OUTSIDE_MAX, sizeof(void *) );
+		_anOutsideHash = (uint32_t *)calloc( _OUTSIDE_HASH_SLOTS, sizeof(uint32_t) );
+		if( !_apOutsideTarget || !_anOutsideHash ) {
+			_Fatal( "no memory for the table of outside addresses", pTarget );
+		}
+	}
+
+	nSlot = (uint32_t)( ( (uintptr_t)pTarget >> 4 ) * 0x9E3779B1u ) & ( _OUTSIDE_HASH_SLOTS - 1 );
+	while( _anOutsideHash[nSlot] && _apOutsideTarget[_anOutsideHash[nSlot] - 1] != pTarget ) {
+		nSlot = ( nSlot + 1 ) & ( _OUTSIDE_HASH_SLOTS - 1 );
+	}
+	if( !_anOutsideHash[nSlot] ) {
+		if( _nOutsideCount >= _OUTSIDE_MAX ) {
+			_Fatal( "the table of outside addresses is full", pTarget );
+		}
+		_apOutsideTarget[_nOutsideCount] = pTarget;
+		_anOutsideHash[nSlot] = ++_nOutsideCount;
+	}
+	nIndex = _anOutsideHash[nSlot] - 1;
+	pthread_mutex_unlock( &_OutsideLock );
+	return _OUTSIDE_FIRST + nIndex;
+}
+
+extern "C" void *ma_window_OutsideTarget( uint32_t nHandle ) {
+	void *pTarget;
+
+	pthread_mutex_lock( &_OutsideLock );
+	if( nHandle < _OUTSIDE_FIRST || nHandle - _OUTSIDE_FIRST >= _nOutsideCount ) {
+		_Fatal( "a 4-byte pointer field holds a number that no outside address has", (void *)(uintptr_t)nHandle );
+	}
+	pTarget = (void *)_apOutsideTarget[nHandle - _OUTSIDE_FIRST];
+	pthread_mutex_unlock( &_OutsideLock );
+	return pTarget;
+}
+
 extern "C" int ma_window_Contains( const void *pAddress ) {
 	return (uintptr_t)pAddress >= _WINDOW_BASE && (uintptr_t)pAddress < _WINDOW_END;
 }

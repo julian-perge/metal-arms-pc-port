@@ -82,6 +82,7 @@ if(MA_MACOS)
     -ffp-contract=off                 # no fused multiply-add: keep the x86 float results
     -fno-delete-null-pointer-checks
     -Wno-everything
+    -Werror=class-varargs             # a 4-byte FPTR32 field given to a printf function, which reads 8 bytes
     # malloc and its relatives must allocate where 32-bit values can point (see the header).
     "SHELL:-include ${CMAKE_CURRENT_SOURCE_DIR}/compat/macos/ma_window.h"
   )
