@@ -579,20 +579,21 @@ static void _XInputSample( u32 uSlot, FPadio_Sample_t *poSample )
 	paf[ FPADIO_INPUT_XB_DBUTTON_STICK_RIGHT- 1 ] = ( poPad->wButtons & _XINPUT_GAMEPAD_RIGHT_THUMB    ) ? 1.0f : 0.0f;
 }
 
-// Phase 3 -- fill all four fpadio slots with XInput devices. Every slot is
+// Phase 3 -- fill uSlotCount fpadio slots from uFirstSlot on with XInput devices,
+// for XInput users 0 to uSlotCount - 1. Every slot is
 // registered whether or not a controller is attached right now: an invalid
 // sample marks the port offline for as long as the pad is absent and the next
 // XInputGetState brings it straight back (hotplug), while slot 0 additionally
 // merges the keyboard synth so P1 can swap kb<->pad live (decision D5).
-static void _RegisterXInputDevices( void )
+static void _RegisterXInputDevices( u32 uFirstSlot, u32 uSlotCount )
 {
 	u32 uIndex, uInput;
 	_Device_t *poDevice;
 	char szName[ 64 ];
 
-	for( uIndex = 0; uIndex < FPADIO_MAX_DEVICES; ++uIndex )
+	for( uIndex = 0; uIndex < uSlotCount; ++uIndex )
 	{
-		poDevice = &( _aoDevices[ uIndex ] );
+		poDevice = &( _aoDevices[ uFirstSlot + uIndex ] );
 
 		sprintf( szName, "Xbox Controller %u (XInput)", uIndex + 1 );
 
@@ -601,7 +602,7 @@ static void _RegisterXInputDevices( void )
 		poDevice->poDIDevice   = NULL;  // No DirectInput object to poll or release.
 		poDevice->bXInput      = TRUE;
 		poDevice->uXInputSlot  = uIndex;
-		poDevice->bSynthMerged = ( 0 == uIndex );
+		poDevice->bSynthMerged = ( 0 == uFirstSlot + uIndex );
 		poDevice->uAxis        = 0;
 		poDevice->uButtons     = FPADIO_MAX_INPUTS;
 
@@ -619,12 +620,32 @@ static void _RegisterXInputDevices( void )
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
+// DirectInput also lists every XInput controller. The device path of such a controller holds "IG_".
+static BOOL _IsXInputDevice( LPDIRECTINPUTDEVICE8 poDIDevice )
+{
+	DIPROPGUIDANDPATH oProp;
+
+	fang_MemZero( &oProp, sizeof( oProp ) );
+	oProp.diph.dwSize       = sizeof( DIPROPGUIDANDPATH );
+	oProp.diph.dwHeaderSize = sizeof( DIPROPHEADER );
+	oProp.diph.dwHow        = DIPH_DEVICE;
+
+	if( FAILED( poDIDevice->GetProperty( DIPROP_GUIDANDPATH, &oProp.diph ) ) )
+	{
+		return FALSE;
+	}
+	return ( wcsstr( oProp.wszPath, L"IG_" ) || wcsstr( oProp.wszPath, L"ig_" ) ) ? TRUE : FALSE;
+}
+
+// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+
 BOOL CALLBACK _EnumDevicesCallback( LPCDIDEVICEINSTANCE pDevInst, LPVOID pParam )
 {
 	u32 *puDeviceIndex = (u32 *)pParam;
 	_Device_t *poTempDevice = &( _aoDevices[ *puDeviceIndex ] );
 
-	if( FPADIO_MAX_DEVICES <= *puDeviceIndex )
+	// With XInput loaded, DirectInput gets at most three slots, so that port 0 is always an XInput slot.
+	if( ( FPADIO_MAX_DEVICES - ( _pfnXInputGetState ? 1 : 0 ) ) <= *puDeviceIndex )
 	{
 		return DIENUM_STOP;
 	}
@@ -632,6 +653,14 @@ BOOL CALLBACK _EnumDevicesCallback( LPCDIDEVICEINSTANCE pDevInst, LPVOID pParam 
 	if( FAILED( _pDInput->CreateDevice( pDevInst->guidInstance, &( poTempDevice->poDIDevice ), NULL ) ) )
 	{
 		DEVPRINTF( "[ FPADIO ] Error %u: CreateDevice() failed for device #%u (\"%s\") !!!\n", __LINE__, *puDeviceIndex, pDevInst->tszInstanceName );
+		return DIENUM_CONTINUE;
+	}
+
+	// XInput reads this controller. A DirectInput slot as well would give the same pad a second port.
+	if( _pfnXInputGetState && _IsXInputDevice( poTempDevice->poDIDevice ) )
+	{
+		DEVPRINTF( "[ma] fpadio: \"%s\" is an XInput controller, so XInput reads it.\n", pDevInst->tszInstanceName );
+		FDX8_SAFE_RELEASE( poTempDevice->poDIDevice );
 		return DIENUM_CONTINUE;
 	}
 
@@ -1180,47 +1209,61 @@ FPadio_Error_e fpadio_Install( const FPadio_Init_t *poInit /* = NULL */ )
 	//
 	//// Device population -- phase 3, decisions D4/D5.
 	//
-	// Prefer XInput whenever its DLL loads and a controller is already
-	// attached: Xbox pads then get exact, config-free translation and the
-	// same physical pad is never registered twice (DirectInput sees Wine's
-	// XInput pads too). If nothing is attached yet but DirectInput also finds
-	// nothing, take the XInput slots anyway so a pad plugged in after launch
-	// comes up live (hotplug). DirectInput keeps its legacy role only for
-	// non-XInput HID pads. In every mode slot 0 can merge the keyboard synth,
-	// so kb+mouse is always a co-source of port 0 and never drives 1..3.
+	// When its DLL loads, XInput reads the Xbox-class pads and DirectInput reads the
+	// other game controllers (a wheel, a virtual joystick, an older HID pad), both at
+	// the same time. _EnumDevicesCallback skips the controllers that XInput reads,
+	// so no pad gets two ports. The XInput slots are registered whether or not a pad
+	// is attached, so a pad plugged in after launch comes up live (hotplug). Without
+	// the DLL, DirectInput reads every controller. Port 0 always merges the keyboard
+	// synth, so kb+mouse is always a co-source of port 0 and never drives 1..3.
 	//
 	u32 uCount = 0;
-	BOOL bXInputMode = _XInputLoad() && ( _XInputConnectedCount() > 0 );
+	BOOL bXInput = _XInputLoad();
 
-	if( ! bXInputMode )
+	if( FAILED( _pDInput->EnumDevices( DI8DEVCLASS_GAMECTRL, _EnumDevicesCallback, &uCount, DIEDFL_ATTACHEDONLY ) ) )
 	{
-		if( FAILED( _pDInput->EnumDevices( DI8DEVCLASS_GAMECTRL, _EnumDevicesCallback, &uCount, DIEDFL_ATTACHEDONLY ) ) )
+		DEVPRINTF( "[ FPADIO ] Error %u: EnumDevices() failed !!!\n", __LINE__ );
+		ReleaseMutex( _hPollingThreadMutex );
+		ResumeThread( _hPollingThread );
+		do
 		{
-			DEVPRINTF( "[ FPADIO ] Error %u: EnumDevices() failed !!!\n", __LINE__ );
-			ReleaseMutex( _hPollingThreadMutex );
-			ResumeThread( _hPollingThread );
-			do
-			{
-				Sleep( 10 );
-				GetExitCodeThread( _hPollingThread, &dwExitCode );
+			Sleep( 10 );
+			GetExitCodeThread( _hPollingThread, &dwExitCode );
 
-			} while( STILL_ACTIVE == dwExitCode );
-			CloseHandle( _hPollingThreadMutex );
-			CloseHandle( _hSamplesAndDevicesMutex );
-			FDX8_SAFE_RELEASE( _pDInput );
-			fres_ReleaseFrame( oTempResFrame );
-			return FPADIO_ERROR;
-		}
-
-		bXInputMode = ( ( 0 == uCount ) && ( NULL != _pfnXInputGetState ) );
+		} while( STILL_ACTIVE == dwExitCode );
+		CloseHandle( _hPollingThreadMutex );
+		CloseHandle( _hSamplesAndDevicesMutex );
+		FDX8_SAFE_RELEASE( _pDInput );
+		fres_ReleaseFrame( oTempResFrame );
+		return FPADIO_ERROR;
 	}
 
-	if( bXInputMode )
+	if( bXInput )
 	{
-		//// XInput mode: four pad slots, keyboard merged into slot 0.
+		//// An Xbox pad attached at install gets port 0. Then the XInput slots come first,
+		//// and the DirectInput controllers, which EnumDevices put in the first slots,
+		//// move up behind them. Otherwise the first DirectInput controller keeps port 0
+		//// and the keyboard, as before XInput and DirectInput were read together.
 		//
-		_RegisterXInputDevices();
-		DEVPRINTF( "[ma] fpadio: xinput mode, %u controller(s) attached at install; slot 0 also merges the keyboard.\n", _XInputConnectedCount() );
+		u32 uXInputSlots = FPADIO_MAX_DEVICES - uCount;
+		u32 uFirstXInputSlot = uCount;
+
+		if( ( _XInputConnectedCount() > 0 ) || ( 0 == uCount ) )
+		{
+			for( uIndex = uCount; uIndex-- > 0; )
+			{
+				_aoDevices[ uIndex + uXInputSlots ] = _aoDevices[ uIndex ];
+			}
+			fang_MemZero( _aoDevices, uXInputSlots * sizeof( _Device_t ) );
+			uFirstXInputSlot = 0;
+		}
+		else
+		{
+			_aoDevices[ 0 ].bSynthMerged = TRUE;
+		}
+		_RegisterXInputDevices( uFirstXInputSlot, uXInputSlots );
+		DEVPRINTF( "[ma] fpadio: xinput mode, %u controller(s) attached at install, XInput on ports %u to %u, %u DirectInput controller(s) on the other ports; port 0 also merges the keyboard.\n",
+			_XInputConnectedCount(), uFirstXInputSlot, uFirstXInputSlot + uXInputSlots - 1, uCount );
 	}
 	else if( ! uCount )
 	{
