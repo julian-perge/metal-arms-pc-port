@@ -221,7 +221,7 @@ The checks use these environment switches: `MA_MUTE=1`, `MA_LOG=<file>`,
 `MA_PAD_SCRIPT=<file>`, `MA_VIRTUAL_PAD=<file>`, `MA_POS_TRACE=1`,
 `MA_GROUND_TRACE=1`, `MA_BOT_TRACE=1`, `MA_CUTSCENE_SKIP=1`, `MA_SOUND_PEAKS=1`,
 `MA_SOUND_OUT=<file>`, `MA_LONG_FRAME=<frame>:<ms>` and `MA_LEVEL_WIN=<frame>`.
-`tools/macos_drive.py` describes each one. `tools/log_patterns.toml` maps the
+`tools/macos_drive.py` describes each one. `MA_CHECK_SIZE=<width>x<height>` sets the picture size that `tools/check_macos.sh` writes to `ma_win.ini`. `tools/log_patterns.toml` maps the
 log lines of `MA_POS_TRACE` and `MA_SOUND_PEAKS` to the frame rate and the
 sound peaks, for the `log_measure.py` script.
 
@@ -241,7 +241,7 @@ not run the exe.
 
 | Section | Key | Default | Meaning |
 |---|---|---|---|
-| `[Video]` | `Width` / `Height` / `ColorBits` | 640 / 480 / 32 | Present backbuffer size |
+| `[Video]` | `Width` / `Height` / `ColorBits` | 640 / 480 / 32 | Present backbuffer size. The desktop size works too, 4K included, and the launch dialog lists it as "(desktop)". A size that the display cannot show falls back to the desktop size, with a line in the log |
 | `[Video]` | `Fullscreen` | 0 | 1 = fullscreen. On Windows only a picture with the desktop size fills the screen, in a window with no frame. A smaller picture opens in a window with a title bar in the centre of the work area, which can be moved |
 | `[Video]` | `MovieScaling` | `fit` | Bink frame scaler: `fit` (aspect-locked, pillars where needed), `fill`, `stretch` |
 | `[Video]` | `FrameRateCap` | 60 | Highest frame rate while the game does not hold its own rate. `0` = no limit. The game logic was tuned for 60 fps. `tools/check_macos.sh slide` measures how Glitch moves with the cap and without it |

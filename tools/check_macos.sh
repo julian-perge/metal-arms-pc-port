@@ -20,6 +20,8 @@
 #        runs the game twice: with FrameRateCap=60 in ma_win.ini, and with no cap. It fails
 #        only when it cannot measure. The numbers go to <evidence>/slide.txt.
 #
+# MA_CHECK_SIZE=<width>x<height> sets the picture size in ma_win.ini (default 1280x960).
+#
 # Evidence goes to $MA_EVIDENCE_DIR, or build/evidence when that is unset. Each mode prints
 # PASS or FAIL lines and exits 0 only when every criterion of the mode passed. The checks
 # play no sound (MA_MUTE=1). The modes title, level and pad test the binary that is there:
