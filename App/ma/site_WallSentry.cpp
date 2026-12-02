@@ -1084,6 +1084,7 @@ void 	CWallSentry::_PowerUpWork(void)						// my other tick
 		{
 			// The pitch moves 0.01 rad in each 1/60 s, one frame at the Xbox frame rate.
 			m_pData->m_fPitchWS -= 0.01f * 60.0f * FLoop_fPreviousLoopSecs;
+			FMATH_CLAMPMIN( m_pData->m_fPitchWS, 0.0f );
 		}
 		m_pData->m_MtxAimX_MS.SetRotationX(m_pData->m_fPitchWS);
 		m_pData->m_MtxAimY_MS.SetRotationY( (m_pData->m_fYawWS- m_pData->m_fYawAdjustWS2MS) );

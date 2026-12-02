@@ -743,9 +743,11 @@ BOOL game_Work( void ) {
 		}
 	}
 
-	// MA_BOT_TRACE=1 logs the game time and the world position of each bot in the world, 20 times in each
-	// second of game time at any frame rate. A bot that a player controls has the name "player". A timing
-	// check compares these paths between frame rates and between builds.
+	// MA_BOT_TRACE=1 logs the game time and the world position of each bot in the world, on the first frame
+	// in each 1/20 s of game time, so that runs at different frame rates log at about the same times. Compare
+	// paths by the logged time t: a frame can come late in its 1/20 s, a frame rate below 20 fps logs fewer
+	// lines, and a checkpoint restore sets the game time back. A bot that a player controls has the name
+	// "player".
 	{
 		static s32 _nBotTrace = -1;
 		static s32 _nBotTraceStep = -1;

@@ -232,7 +232,7 @@ void CSuspicionGroupContext::Work(void)
 {
 	// The group expires one second of game time after the last update. It was 60 frames, one second at
 	// the Xbox frame rate.
-	if (m_uMemberCount && (aiutils_GetCurTimeSecs() - m_fLastUpdateSecs) > 1.0f)	   //eh?   Kill it after 60 frames (findfix: could be one sec, could be 4, or 10.)
+	if (m_uMemberCount && (aiutils_GetCurTimeSecs() - m_fLastUpdateSecs) > 1.0f)
 	{
 		m_uMemberCount = 0;
 		m_pLeader = NULL;

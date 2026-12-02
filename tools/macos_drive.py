@@ -30,7 +30,7 @@ What the game must do for this driver, in every build configuration:
 - MA_GROUND_TRACE=1: log "[ma] ground frame=<n> dt= state= surf= trac= x= y= z=" for the bot of player 0
   each frame, with the frame time and the result of its ground probe.
 - MA_BOT_TRACE=1: log "[ma] bot frame=<n> t=<game seconds> name= x= y= z=" for each bot in the world,
-  20 times in each second of game time. The bot of a player has the name "player".
+  on the first frame in each 1/20 s of game time. The bot of a player has the name "player".
 - "[ma] direct level load" when a level is loaded without the menus.
 - "[ma] cutscene: start '<file>'" when a movie of a level starts, and "[ma] cutscene: end" when
   it ends or the player skips it.
