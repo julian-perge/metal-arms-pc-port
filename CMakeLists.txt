@@ -166,6 +166,7 @@ if(MA_MACOS)
     Lib/Fang2/macos/fmacloop.cpp
     Lib/Fang2/macos/fmacpadio.cpp
     compat/macos/win32_shim.cpp
+    compat/macos/user32_sdl.cpp
     compat/macos/wide_shim.cpp
     compat/macos/dsound_sdl.cpp
     compat/macos/ma_macos.cpp
