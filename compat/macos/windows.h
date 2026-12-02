@@ -298,6 +298,7 @@ int ma_vswprintf(WCHAR *pDst, const WCHAR *pszFormat, va_list Args);
 #define PAGE_READONLY 0x02
 #define PAGE_READWRITE 0x04
 #define PAGE_EXECUTE_READWRITE 0x40
+#define FILE_MAP_READ 0x4
 #define MEM_COMMIT 0x1000
 #define MEM_RESERVE 0x2000
 #define MEM_RELEASE 0x8000
@@ -377,6 +378,11 @@ BOOL RemoveDirectoryA(LPCSTR pszName);
 HANDLE FindFirstFileA(LPCSTR pszPattern, WIN32_FIND_DATAA *pData);
 BOOL FindNextFileA(HANDLE hFind, WIN32_FIND_DATAA *pData);
 BOOL FindClose(HANDLE hFind);
+// Read-only file mapping for the movie player. It reads the file in the normal way when CreateFileMappingA returns NULL.
+BOOL GetFileSizeEx(HANDLE hFile, PLARGE_INTEGER pnSize);
+HANDLE CreateFileMappingA(HANDLE hFile, LPSECURITY_ATTRIBUTES pSecurity, DWORD nProtect, DWORD nMaxSizeHigh, DWORD nMaxSizeLow, LPCSTR pszName);
+LPVOID MapViewOfFile(HANDLE hMapping, DWORD nAccess, DWORD nOffsetHigh, DWORD nOffsetLow, SIZE_T nBytes);
+BOOL UnmapViewOfFile(LPCVOID pView);
 DWORD GetModuleFileNameA(HMODULE hModule, LPSTR pszName, DWORD nSize);
 HMODULE GetModuleHandleA(LPCSTR pszName);
 DWORD GetFullPathNameA(LPCSTR pszName, DWORD nSize, LPSTR pszBuffer, LPSTR *ppszFilePart);
