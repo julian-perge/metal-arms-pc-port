@@ -24,7 +24,9 @@ What the game must do for this driver, in every build configuration:
 - MA_PAD_SCRIPT=<file>: read "<seq> <token>" and press the token once for each new seq.
 - MA_VIRTUAL_PAD=<file>: attach an SDL virtual gamepad named "Metal Arms virtual pad", log
   "[ma] input: virtual pad attached", set its state from "seq=<n> lx= ly= buttons=" and log
-  "[ma] input: virtual pad seq=<n> ..." when SDL delivered that state to the game.
+  "[ma] input: virtual pad seq=<n> ..." when SDL delivered that state to the game. The line can also
+  hold rx= and ry= for the right stick, and mx=<pixels>, which moves the mouse of player 0 that many
+  pixels to the right in each frame.
 - "[ma] input: gamepad opened: <name>" for each gamepad that it opens through SDL.
 - MA_POS_TRACE=1: log "[ma] pos frame=<n> x= y= z= t=" with the world position of Glitch and the time in
   seconds of the performance counter.

@@ -766,13 +766,15 @@ void CPlayer::Work( void ) {
 	{
 		LONG nMouseDX = 0;
 		LONG nMouseDY = 0;
+		f32 fVirtualMouseDX = 0.0f;
 #if FANG_PLATFORM_WIN
 		if( 0 == m_nPlayerIndex )
 		{
 			fdx8vid_GetMouseDelta( &nMouseDX, &nMouseDY );
+			fVirtualMouseDX = fpadio_GetVirtualMouseDX();
 		}
 #endif
-		m_fMouseLookDX = (f32)nMouseDX * Gamepad_fMouseSensitivity;
+		m_fMouseLookDX = ( (f32)nMouseDX + fVirtualMouseDX ) * Gamepad_fMouseSensitivity;
 		m_fMouseLookDY = (f32)nMouseDY * Gamepad_fMouseSensitivity;
 	}
 

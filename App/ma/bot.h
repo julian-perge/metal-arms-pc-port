@@ -1327,6 +1327,8 @@ protected:
 
 	f32 m_fControls_AimDown;					// +1=aim down, -1=aim up
 	f32 m_fControls_RotateCW;					// +1=rotate CW, -1=rotate CCW
+	f32 m_fMouseTurnThisFrame;					// PC port: the mouse turn of this frame as a stick value, for HandleGroundAnimations
+	f32 m_fMouseTurnAnim;						// PC port: m_fMouseTurnThisFrame smoothed over a few frames
 	f32 m_fControls_Fire1;						// >0: primary fire trigger pressed
 	f32 m_fControls_Fire2;						// >0: secondary fire trigger pressed
 	BOOL m_bControls_Jump;						// Jump button pressed
