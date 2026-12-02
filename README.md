@@ -271,8 +271,10 @@ canvas centred on screen.
 
 ## Controls
 
-- **Gamepads:** XInput (Xbox-family) controllers are the primary path;
-  DirectInput pads still enumerate. Layout matches the retail Xbox pad
+- **Gamepads:** XInput (Xbox-family) controllers and DirectInput controllers
+  (a wheel, a virtual joystick, an older pad) are read at the same time. An Xbox
+  pad attached at start gets port 0, which also reads the keyboard. Without one,
+  the first DirectInput controller gets port 0. Layout matches the retail Xbox pad
   (stick move/look, triggers fire/aim, Black/White quick-select, etc.).
 - **Keyboard and mouse:** gameplay reads the same action layer, with mouse
   look built in - there is no separate keyboard/mouse consumer path.
@@ -406,9 +408,9 @@ stay intact. The work so far, in the order it mattered:
 - **Fog.** The 52 levels that set fog (depth + height bands, per level CSV) get
   it: destination-alpha back buffer, vertex-shader fog amounts, and the
   full-screen fog blend pass, matching the retail Xbox renderer.
-- **Input.** XInput pads (Xbox-family controllers preferred), DirectInput
-  fallback, raw mouse look with per-consumer behavior (driving, turrets,
-  site weapons), rebindable pad actions via `[KEYMAP]`.
+- **Input.** XInput pads and DirectInput controllers side by side, raw mouse
+  look with per-consumer behavior (driving, turrets, site weapons), rebindable
+  pad actions via `[KEYMAP]`.
 - **Packaging and running.** Retail mode by default with `-dev` for the
   development shell, `ma_win.ini` beside the exe, portable `assets/`/`saves/`
   layout with profile migration, built-in XDVDFS extractor behind the
