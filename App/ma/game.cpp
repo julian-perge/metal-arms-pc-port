@@ -747,6 +747,22 @@ BOOL game_Work( void ) {
 		}
 	}
 
+	// MA_LEVEL_WIN=<frame> completes the level at that frame, as the level script does with "next". A test uses it
+	// to reach the end movie and the level complete screen. The frame is a value of FVid_nFrameCounter in a level.
+	{
+		static s32 _nLevelWinFrame = -2;
+
+		if( _nLevelWinFrame == -2 ) {
+			const char *pszLevelWin = getenv( "MA_LEVEL_WIN" );
+			unsigned int uFrame = 0;
+			_nLevelWinFrame = ( pszLevelWin && sscanf( pszLevelWin, "%u", &uFrame ) == 1 ) ? (s32)uFrame : -1;
+		}
+		if( _nLevelWinFrame >= 0 && FVid_nFrameCounter == (u32)_nLevelWinFrame ) {
+			DEVPRINTF( "[ma] level win %u\n", FVid_nFrameCounter );
+			game_GotoLevel( "next" );
+		}
+	}
+
 	// MA_POS_TRACE=1 logs the world position of Glitch every sixth frame, with the time in seconds of the
 	// performance counter. tools/check_macos.sh pad reads these lines, tools/log_patterns.toml reads the frame
 	// rate from them, and a test run on Windows can read them the same way.
