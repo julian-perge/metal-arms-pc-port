@@ -88,6 +88,10 @@ if(MA_MACOS)
   )
 else()
   add_compile_options(-fpermissive)   # 2003 MSVC code; downgrade what we can
+  # GCC 16 at -O2 or -O3 builds an exe that crashes in fworld_CreateGameObjects while the first world
+  # loads, and this flag removes the crash. The code was written for MSVC and reads values through
+  # pointers of another type, such as *(u32 *)&f in fmath_Fcheck. The macOS flags above have it too.
+  add_compile_options(-fno-strict-aliasing)
 endif()
 add_compile_options(
   -Wno-deprecated-declarations
