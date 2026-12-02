@@ -7,4 +7,5 @@ vssver.scc
 /assets
 /.worktrees/
 /build/
+__pycache__/
 /out/
