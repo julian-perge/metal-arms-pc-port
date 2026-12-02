@@ -556,7 +556,7 @@ protected:
 		BOTFLAG2_CONSOLE_POSSESSED			= 0x00002000,	// TRUE if this bot is being possessed via a console
 		BOTFLAG2_NO_POSSESSION_EXIT			= 0x00004000,	// TRUE if player cannot exit this bot after possessing it
 		BOTFLAG2_BABBLE						= 0x00008000,	// TRUE if the bot should babble (distorted voice) all the time
-		BOTFLAG2_NO_VELOCITY_IMPULSES		= 0x00100000,	// TRUE if HandleVelocityImpulses drops the impulses of this bot
+		BOTFLAG2_NO_VELOCITY_IMPULSES		= 0x00100000,	// TRUE if HandleVelocityImpulses drops the impulses of this bot. CBotZom, CBotMozer and CVehicle apply impulses without it.
 
 		BOTFLAG2_NONE						= 0x00000000
 	};
@@ -2506,7 +2506,7 @@ public:
 		BOT_BUILDER_CLASS_CAN_BE_RECRUITED				= 0x00000004,	// This class of bots can be recruited
 		BOT_BUILDER_DPORT_NOT_NEEDED_FOR_RECRUITMENT	= 0x00000008,	// If TRUE, this bot class does not require a data port to be recruited
 		BOT_BUILDER_SHOWS_UP_ON_RADAR					= 0x00000010,	// TRUE if this bot is to show up on Glitch's radar
-		BOT_BUILDER_NO_VELOCITY_IMPULSES				= 0x00000020,	// TRUE if blasts and other impulses must not push this bot
+		BOT_BUILDER_NO_VELOCITY_IMPULSES				= 0x00000020,	// TRUE if HandleVelocityImpulses must drop the impulses of this bot
 
 		BOT_BUILDER_FLAG_NONE							= 0x00000000
 	};

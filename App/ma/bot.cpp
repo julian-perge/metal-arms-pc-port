@@ -480,7 +480,7 @@ BOOL CBotBuilder::InterpretTable( void ) {
 		return TRUE;
 
 	// The retail levels set the next two properties, which this source did not know. The retail
-	// default.xbe reads both into these bits of m_uFlags, and ClassHierarchyBuild copies them into
+	// default.xbe reads both into these bits of m_uFlags, and CBot::ClassHierarchyBuilt copies them into
 	// m_nBotFlags2 with the bit values used here.
 	} else if( !fclib_stricmp( CEntityParser::m_pszTableName, "CanBeRecruitedWithoutDataPort" ) ) {
 		CEntityParser::Interpret_Flag( &m_uFlags, BOT_BUILDER_DPORT_NOT_NEEDED_FOR_RECRUITMENT );
