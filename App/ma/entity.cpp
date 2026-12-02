@@ -2667,6 +2667,18 @@ void CEntity::CheckpointRestoreAll( s32 nCheckpoint ) {
 	{
 		pEntity->CheckpointRestorePostamble();
 	}
+
+	// A restore brings back the anchors of each verlet tack but not their wires. The verlet code rebuilds
+	// wires each frame only for a net that moves, and for a net at rest only when it comes into scope. So a
+	// net that was at rest and in scope at the save had no wires after a restore, and nothing to see or shoot
+	// at its anchors. The wires are rebuilt here, after every entity is back in place, because a wire can
+	// end on a tack of another entity.
+	for( pEntity=CheckpointSaveList_GetHead( nCheckpoint ); pEntity; pEntity=pEntity->CheckpointSaveList_GetNext( nCheckpoint ) )
+	{
+		if( pEntity->m_pVerlet ) {
+			pEntity->m_pVerlet->RefreshWires();
+		}
+	}
 }
 
 

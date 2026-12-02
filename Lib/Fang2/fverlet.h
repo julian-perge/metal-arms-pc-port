@@ -821,6 +821,7 @@ public:
 
 	BOOL CheckPointSave( void ); //have this verlet object save itself 
 	BOOL CheckPointLoad( void ); //have this verlet object reload itself
+	void RefreshWires( void ); // Returns the wire of each tack, and gets a new one if this object is in scope
 
 
 	// Destruction:
