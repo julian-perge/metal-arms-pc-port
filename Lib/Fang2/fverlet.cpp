@@ -382,7 +382,7 @@ void CFVerlet::RefreshWires( void ) {
 			pTack->m_pWire = NULL;
 		}
 
-		if( m_nFlags & FLAG_IN_SCOPE ) {
+		if( m_pNetMaster->m_nNetInScopeCount ) {
 			pTack->_UpdateTackWire();
 		}
 	}
