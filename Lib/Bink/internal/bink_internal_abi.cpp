@@ -44,8 +44,10 @@
 #undef max
 #endif
 
-/* The game's log function (Lib/Fang2/fang.cpp). It is outside the namespace below, so it links to the game. */
+/* The game's log function (Lib/Fang2/fang.cpp) and its DirectSound device (Lib/Fang2/dx/fdx8audio.cpp). They are
+ * outside the namespace below, so they link to the game. */
 extern int fang_DevPrintf(const char* format, ...);
+extern void* fdx8audio_GetDirectSound(void);
 
 namespace {
 
@@ -268,6 +270,8 @@ void audioSetVolume(Movie* movie, S32 volume) {
   AudioRing& audio = movie->audio;
   if (volume < 0) volume = 0;
   if (volume > 32768) volume = 32768;
+  /* The buffer plays what it holds at the new volume, so MA_SOUND_PEAKS drops the peak it measured at the old one. */
+  if (volume != audio.volume) g_peakLevel = 0.0f;
   audio.volume = volume;
   if (!audio.available || !audio.buffer) return;
 
@@ -323,31 +327,42 @@ bool audioCreate(Movie* movie, int sampleRate, int channels) {
     audio.bufferBytes = audio.format.nAvgBytesPerSec / 4;
   audio.volume = 32768;
 
+  /* Movie sound goes through the DirectSound device of the game, so it is in the same mix as the game sound and
+   * the two do not compete for the sound card. A movie that plays before the game sound starts opens a device of
+   * its own. */
+  IDirectSound8* gameDevice = static_cast<IDirectSound8*>(fdx8audio_GetDirectSound());
+  HRESULT hr;
+  if (gameDevice) {
+    audio.ds = gameDevice;
+    IDirectSound8_AddRef(audio.ds);
+  } else {
 #if defined(__APPLE__)
-  /* The SDL3 DirectSound layer has no focus window, so it takes no handle. */
-  HWND window = nullptr;
+    /* The SDL3 DirectSound layer has no focus window, so it takes no handle. */
+    HWND window = nullptr;
 #else
-  HWND window = FindWindowA("Fang D3D Window", nullptr);
-  if (!window) window = GetForegroundWindow();
-  if (!window) window = GetDesktopWindow();
+    HWND window = FindWindowA("Fang D3D Window", nullptr);
+    if (!window) window = GetForegroundWindow();
+    if (!window) window = GetDesktopWindow();
 #endif
 
-  HRESULT hr = DirectSoundCreate8(nullptr, &audio.ds, nullptr);
-  if (FAILED(hr)) {
-    logLine("[bink-internal] DirectSoundCreate8 failed: 0x%08lx",
-            static_cast<unsigned long>(hr));
-    return false;
+    hr = DirectSoundCreate8(nullptr, &audio.ds, nullptr);
+    if (FAILED(hr)) {
+      logLine("[bink-internal] DirectSoundCreate8 failed: 0x%08lx",
+              static_cast<unsigned long>(hr));
+      return false;
+    }
+    hr = IDirectSound8_SetCooperativeLevel(audio.ds, window, DSSCL_PRIORITY);
+    if (FAILED(hr))
+      hr = IDirectSound8_SetCooperativeLevel(audio.ds, window, DSSCL_NORMAL);
+    if (FAILED(hr)) {
+      logLine("[bink-internal] SetCooperativeLevel failed: 0x%08lx",
+              static_cast<unsigned long>(hr));
+      IDirectSound8_Release(audio.ds);
+      audio.ds = nullptr;
+      return false;
+    }
   }
-  hr = IDirectSound8_SetCooperativeLevel(audio.ds, window, DSSCL_PRIORITY);
-  if (FAILED(hr))
-    hr = IDirectSound8_SetCooperativeLevel(audio.ds, window, DSSCL_NORMAL);
-  if (FAILED(hr)) {
-    logLine("[bink-internal] SetCooperativeLevel failed: 0x%08lx",
-            static_cast<unsigned long>(hr));
-    IDirectSound8_Release(audio.ds);
-    audio.ds = nullptr;
-    return false;
-  }
+  fang_DevPrintf("[ma] movie sound: %s DirectSound device\n", gameDevice ? "the game's" : "its own");
 
   DSBUFFERDESC desc = {};
   desc.dwSize = sizeof(desc);
