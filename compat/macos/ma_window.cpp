@@ -196,11 +196,88 @@ static _Block_t *_BlockOf( void *pMem ) {
 }
 
 static inline int _InArena( const void *pMem ) {
-	return _pArena && (const uint8_t *)pMem >= _pArena && (const uint8_t *)pMem < _pArena + _nArenaBytes;
+	return _pArena && (const uint8_t *)pMem >= _pArena + _HEADER_BYTES && (const uint8_t *)pMem < _pArena + _nArenaBytes;
+}
+
+extern "C" size_t ma_window_UsableSize( const void *pMem ) {
+	size_t nBytes = 0;
+
+	if( !_InArena( pMem ) ) {
+		return 0;
+	}
+
+	pthread_mutex_lock( &_Lock );
+	const _Block_t *pBlock = (const _Block_t *)pMem - 1;
+	if( pBlock->nState == _STATE_ALIGNED ) {
+		pBlock = (const _Block_t *)( (const uint8_t *)pMem - pBlock->nBack ) - 1;
+	}
+	if( pBlock->nState == _STATE_USED ) {
+		nBytes = (size_t)( (const uint8_t *)pBlock + pBlock->nBytes - (const uint8_t *)pMem );
+	}
+	pthread_mutex_unlock( &_Lock );
+	return nBytes;
+}
+
+// The heap is also a malloc zone of the system. The system free(), realloc() and malloc_size()
+// ask each zone for the owner of a pointer, so a block of this heap that reaches them comes
+// back to this module. That happens when code inside the C++ library of the system frees a
+// block that inline library code in the program allocated with the operator new below.
+static malloc_zone_t _Zone;
+static malloc_introspection_t _ZoneIntrospection;
+static int _bZoneRegistered;
+
+static size_t _ZoneSize( malloc_zone_t *pZone, const void *pMem ) { return ma_window_UsableSize( pMem ); }
+static void *_ZoneMalloc( malloc_zone_t *pZone, size_t nBytes ) { return ma_window_Alloc( nBytes, 16 ); }
+static void *_ZoneCalloc( malloc_zone_t *pZone, size_t nCount, size_t nBytes ) { return ma_window_Calloc( nCount, nBytes ); }
+static void *_ZoneValloc( malloc_zone_t *pZone, size_t nBytes ) { return ma_window_Alloc( nBytes, (size_t)getpagesize() ); }
+static void _ZoneFree( malloc_zone_t *pZone, void *pMem ) { ma_window_Free( pMem ); }
+static void *_ZoneRealloc( malloc_zone_t *pZone, void *pMem, size_t nBytes ) { return ma_window_Realloc( pMem, nBytes ); }
+static void _ZoneDestroy( malloc_zone_t *pZone ) {}
+static void *_ZoneMemalign( malloc_zone_t *pZone, size_t nAlign, size_t nBytes ) { return ma_window_Alloc( nBytes, nAlign ); }
+static void _ZoneFreeSized( malloc_zone_t *pZone, void *pMem, size_t nBytes ) { ma_window_Free( pMem ); }
+static kern_return_t _ZoneEnumerate( task_t Task, void *pContext, unsigned nTypeMask, vm_address_t nZone, memory_reader_t pFcnReader, vm_range_recorder_t pFcnRecorder ) { return KERN_SUCCESS; }
+static size_t _ZoneGoodSize( malloc_zone_t *pZone, size_t nBytes ) { return ( nBytes + 15u ) & ~(size_t)15u; }
+static boolean_t _ZoneCheck( malloc_zone_t *pZone ) { return 1; }
+static void _ZonePrint( malloc_zone_t *pZone, boolean_t bVerbose ) {}
+static void _ZoneLog( malloc_zone_t *pZone, void *pAddress ) {}
+static void _ZoneForceLock( malloc_zone_t *pZone ) { pthread_mutex_lock( &_Lock ); }
+static void _ZoneForceUnlock( malloc_zone_t *pZone ) { pthread_mutex_unlock( &_Lock ); }
+static void _ZoneStatistics( malloc_zone_t *pZone, malloc_statistics_t *pStats ) { memset( pStats, 0, sizeof(*pStats) ); }
+static boolean_t _ZoneLocked( malloc_zone_t *pZone ) { return 0; }
+
+static void _RegisterZone( void ) {
+	_ZoneIntrospection.enumerator = _ZoneEnumerate;
+	_ZoneIntrospection.good_size = _ZoneGoodSize;
+	_ZoneIntrospection.check = _ZoneCheck;
+	_ZoneIntrospection.print = _ZonePrint;
+	_ZoneIntrospection.log = _ZoneLog;
+	_ZoneIntrospection.force_lock = _ZoneForceLock;
+	_ZoneIntrospection.force_unlock = _ZoneForceUnlock;
+	_ZoneIntrospection.statistics = _ZoneStatistics;
+	_ZoneIntrospection.zone_locked = _ZoneLocked;
+
+	_Zone.size = _ZoneSize;
+	_Zone.malloc = _ZoneMalloc;
+	_Zone.calloc = _ZoneCalloc;
+	_Zone.valloc = _ZoneValloc;
+	_Zone.free = _ZoneFree;
+	_Zone.realloc = _ZoneRealloc;
+	_Zone.destroy = _ZoneDestroy;
+	_Zone.zone_name = "ma_window";
+	_Zone.introspect = &_ZoneIntrospection;
+	_Zone.version = 8;
+	_Zone.memalign = _ZoneMemalign;
+	_Zone.free_definite_size = _ZoneFreeSized;
+	malloc_zone_register( &_Zone );
 }
 
 extern "C" void *ma_window_Alloc( size_t nBytes, size_t nAlign ) {
 	void *pMem;
+	int bRegisterZone;
+
+	if( nBytes > 0xF0000000u || nAlign > 0x10000000u ) {
+		return NULL;
+	}
 
 	pthread_mutex_lock( &_Lock );
 	if( nAlign <= 16 ) {
@@ -217,7 +294,13 @@ extern "C" void *ma_window_Alloc( size_t nBytes, size_t nAlign ) {
 			pMem = (void *)nAligned;
 		}
 	}
+	bRegisterZone = _pArena && !_bZoneRegistered;
+	_bZoneRegistered = _bZoneRegistered || bRegisterZone;
 	pthread_mutex_unlock( &_Lock );
+
+	if( bRegisterZone ) {
+		_RegisterZone();
+	}
 
 	if( !pMem ) {
 		fprintf( stderr, "[ma] FAILED: memory window: out of memory for %zu bytes\n", nBytes );
@@ -378,7 +461,9 @@ extern "C" int ma_window_SelfCheck( void ) {
 
 // These replace the global operators for the program only. CMake links the program with
 // -unexported_symbol for them, so the system libraries and DXVK keep the operators of the
-// C++ library.
+// C++ library. A block can still cross between the two sets of operators, for example in a
+// std::string. Both directions are safe: ma_window_Free() passes a foreign block to the
+// system, and the malloc zone above brings a block of this heap back from the system.
 
 void *operator new( size_t nBytes ) {
 	void *pMem = ma_window_Alloc( nBytes, 16 );

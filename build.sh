@@ -19,6 +19,7 @@ BUILD="build/macos"
 run() { env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS "$@"; }
 
 ./tools/macos_dxvk.sh
-run cmake -S . -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_OSX_ARCHITECTURES=arm64
+run cmake -S . -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_OSX_ARCHITECTURES=arm64 \
+    -DMA_DXVK_ROOT="${MA_DEPS_DIR:-$PWD/build/deps}/dxvk-install"
 run cmake --build "$BUILD" --target metalarms
 file "$BUILD/metalarms"

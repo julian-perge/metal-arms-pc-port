@@ -43,7 +43,7 @@ env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS meson setup "$BLD" "$SRC" --bui
   -Dnative_xcb=disabled -Dnative_wayland=disabled \
   --prefix="$OUT"
 env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS ninja -C "$BLD"
-meson install -C "$BLD" >/dev/null
+env -u CFLAGS -u CXXFLAGS -u CPPFLAGS -u LDFLAGS meson install -C "$BLD" >/dev/null
 
 printf '%s\n' "$WANT" > "$STAMP"
 echo "macos_dxvk: built $OUT"

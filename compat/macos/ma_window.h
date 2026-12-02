@@ -30,6 +30,10 @@ void *ma_window_Realloc( void *pMem, size_t nBytes );
 char *ma_window_Strdup( const char *pszText );
 void ma_window_Free( void *pMem );
 
+// Returns the number of bytes from pMem to the end of its block, or 0 when pMem is not a
+// block of this heap that is in use.
+size_t ma_window_UsableSize( const void *pMem );
+
 // Returns 1 when the address lies between 4 GB and 8 GB.
 int ma_window_Contains( const void *pAddress );
 

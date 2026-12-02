@@ -1,6 +1,7 @@
 // Windows types and the small part of the Win32 API that the engine and the game call,
 // for the macOS build. The base types come from the DXVK native headers (tools/macos_dxvk.sh). The functions are
-// implemented in compat/macos/win32_shim.cpp on POSIX and SDL3.
+// implemented on POSIX in compat/macos/win32_shim.cpp and wide_shim.cpp, and the window and
+// keyboard functions on SDL3 in compat/macos/user32_sdl.cpp.
 //
 // The macOS build compiles with -fshort-wchar, so wchar_t and L"" literals are 16 bits wide
 // as on Windows. The C library of macOS expects 32-bit wchar_t, so every wide string function

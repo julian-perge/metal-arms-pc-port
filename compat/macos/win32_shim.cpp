@@ -55,7 +55,7 @@ typedef enum {
 	_HANDLE_FIND
 } _HandleType_e;
 
-// A thread stack. It goes back on a free list after the thread has ended, because ma_window_Alloc() has no free function.
+// A thread stack. It goes back on a free list after the thread has ended, and the next thread uses it again.
 typedef struct _Stack_s {
 	struct _Stack_s *pNext;
 	pthread_t Thread;
@@ -2436,7 +2436,12 @@ static DWORD _IniList( const char *pData, size_t nBytes, LPCSTR pszSection, LPST
 
 		if( nUsed + nNameLen + 2 > nSize ) {
 			// The list does not fit. Windows fills the buffer and returns its size minus two.
-			memcpy( pszOut + nUsed, pszName, nSize - 2 - nUsed );
+			if( nSize < 2 ) {
+				return 0;
+			}
+			if( nUsed < nSize - 2 ) {
+				memcpy( pszOut + nUsed, pszName, nSize - 2 - nUsed );
+			}
 			pszOut[ nSize - 2 ] = 0;
 			pszOut[ nSize - 1 ] = 0;
 			return nSize - 2;
@@ -2863,6 +2868,9 @@ LPVOID VirtualAlloc( LPVOID pAddress, SIZE_T nBytes, DWORD nType, DWORD nProtect
 	}
 
 	nBytes = ( nBytes + nPageBytes - 1 ) & ~( nPageBytes - 1 );
+	// A whole number of pages keeps the header of the next heap block out of the pages that
+	// mprotect() changes.
+	nBytes = ( nBytes + nPageBytes - 1 ) & ~( nPageBytes - 1 );
 	pMemory = ma_window_Alloc( nBytes, nPageBytes );
 	if( !pMemory ) {
 		DEVPRINTF( "VirtualAlloc(): Could not allocate %u bytes.\n", (u32)nBytes );
@@ -2882,10 +2890,14 @@ BOOL VirtualFree( LPVOID pAddress, SIZE_T nBytes, DWORD nType ) {
 		return FALSE;
 	}
 	if( nType & MEM_RELEASE ) {
-		// The heap writes its own data into a freed block, so the block must be writable again.
-		// The allocator keeps the block size, and nBytes is 0 for MEM_RELEASE as on Windows.
+		// The freed pages go back to the heap, which hands them out again as normal memory, so
+		// all of them must be readable and writable. nBytes is 0 for MEM_RELEASE as on Windows,
+		// so the size comes from the heap.
 		size_t nPageBytes = (size_t)getpagesize();
-		mprotect( pAddress, nPageBytes, PROT_READ | PROT_WRITE );
+		size_t nBlockBytes = ma_window_UsableSize( pAddress ) & ~( nPageBytes - 1 );
+		if( nBlockBytes ) {
+			mprotect( pAddress, nBlockBytes, PROT_READ | PROT_WRITE );
+		}
 		ma_window_Free( pAddress );
 	}
 	return TRUE;
