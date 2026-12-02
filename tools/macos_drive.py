@@ -49,6 +49,7 @@ What the game must do for this driver, in every build configuration:
   its play started (wall includes paused time).
 - MA_LONG_FRAME=<frame>:<ms>: make that one frame longer by <ms> milliseconds and log
   "[ma] long frame <frame>: <ms> ms".
+- MA_LEVEL_WIN=<frame>: complete the level at that frame, as the level script does, and log "[ma] level win <frame>".
 - Ignore a pad file that it cannot parse. MA_MUTE=1: open no sound device.
 """
 import argparse
