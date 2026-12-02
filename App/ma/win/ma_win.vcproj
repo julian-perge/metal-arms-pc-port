@@ -533,7 +533,7 @@
 					</FileConfiguration>
 				</File>
 				<File
-					RelativePath=".\winprintf.cpp">
+					RelativePath=".\WinPrintf.cpp">
 					<FileConfiguration
 						Name="Debug|Win32">
 						<Tool
@@ -2023,7 +2023,7 @@
 					RelativePath=".\VidMode.h">
 				</File>
 				<File
-					RelativePath=".\winprintf.h">
+					RelativePath=".\WinPrintf.h">
 				</File>
 			</Filter>
 			<Filter

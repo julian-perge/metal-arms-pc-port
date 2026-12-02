@@ -33,7 +33,7 @@ MFC_EXCLUDE = {
     # which are not part of this target either.
     "App/ma/win/FileInfo.cpp",
     "App/ma/win/MasterFileCompile.cpp",
-    "App/ma/win/winprintf.cpp",
+    "App/ma/win/WinPrintf.cpp",
 }
 
 # Precompiled-header shims. The .vcproj builds via StdAfx.cpp/fangpch.cpp; we
