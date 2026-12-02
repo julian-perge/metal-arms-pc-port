@@ -820,7 +820,7 @@ _ExitInitMeshWithError:
 //
 //
 //
-void CFMeshInst::SetLightmaps( cchar **pLightMapNameArray, const u16 *anLightMapMotif, u32 nArrayCount ) 
+void CFMeshInst::SetLightmaps( FPTR32( cchar ) *pLightMapNameArray, const u16 *anLightMapMotif, u32 nArrayCount ) 
 {
 	u32 i, iLMCount = 0;
 	for ( i = 0; i < nArrayCount; i++ )

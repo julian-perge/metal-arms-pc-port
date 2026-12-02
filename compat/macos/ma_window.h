@@ -34,6 +34,13 @@ void ma_window_Free( void *pMem );
 // block of this heap that is in use.
 size_t ma_window_UsableSize( const void *pMem );
 
+// A 4-byte pointer field cannot hold an address outside the window, such as a Direct3D object
+// of DXVK. ma_window_OutsideHandle() gives such an address a number at or above 0xF0000000 that
+// the field stores instead, and ma_window_OutsideTarget() returns the address of a number. One
+// address always gets the same number, and a number stays valid until the program ends.
+uint32_t ma_window_OutsideHandle( const void *pTarget );
+void *ma_window_OutsideTarget( uint32_t nHandle );
+
 // Returns 1 when the address lies between 4 GB and 8 GB.
 int ma_window_Contains( const void *pAddress );
 

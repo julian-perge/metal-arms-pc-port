@@ -304,7 +304,10 @@ BOOL fdx8vb_CreateFVF( FDX8VB_t *pVB, u32 nVtxCount, s32 nInfoIndex, BOOL bDynam
 		}
 	#endif
 
-	hr = FDX8_pDev->CreateVertexBuffer( pVB->nBytesPerVertex * pVB->nVtxCount, nUsage, pInfo->nFVF, nPool, &pVB->pDXVB );
+	// pDXVB can be a 4-byte field (see FPTR32), so Direct3D writes the pointer to a local first.
+	IDirect3DVertexBuffer8 *pNewDXVB = NULL;
+	hr = FDX8_pDev->CreateVertexBuffer( pVB->nBytesPerVertex * pVB->nVtxCount, nUsage, pInfo->nFVF, nPool, &pNewDXVB );
+	pVB->pDXVB = pNewDXVB;
 	if( FAILED(hr) ) {
 		pVB->pDXVB = NULL;
 		return FALSE;
@@ -363,7 +366,10 @@ BOOL fdx8vb_CreateVSH( FDX8VB_t *pVB, u32 nVtxCount, u32 nBytesPerVertex, BOOL b
 		}
 	#endif
 
-	hr = FDX8_pDev->CreateVertexBuffer( pVB->nBytesPerVertex * pVB->nVtxCount, nUsage, 0, nPool, &pVB->pDXVB );
+	// pDXVB can be a 4-byte field (see FPTR32), so Direct3D writes the pointer to a local first.
+	IDirect3DVertexBuffer8 *pNewDXVB = NULL;
+	hr = FDX8_pDev->CreateVertexBuffer( pVB->nBytesPerVertex * pVB->nVtxCount, nUsage, 0, nPool, &pNewDXVB );
+	pVB->pDXVB = pNewDXVB;
 	if( FAILED(hr) ) {
 		pVB->pDXVB = NULL;
 		return FALSE;
@@ -627,17 +633,22 @@ static void _PostReset( void ) {
 			#endif
 
 			// Re-create the VB...
+			// pDXVB and pLockBuf can be 4-byte fields (see FPTR32), so Direct3D writes to locals first.
+			IDirect3DVertexBuffer8 *pNewDXVB = NULL;
 			FDX8_pDev->CreateVertexBuffer(
 						pVB->nBytesPerVertex * pVB->nVtxCount,
 						nUsage,
 						pVB->hVertexShader,
 						D3DPOOL_DEFAULT,
-						&pVB->pDXVB
+						&pNewDXVB
 					);
+			pVB->pDXVB = pNewDXVB;
 
 			// Re-lock the VB...
 			if( pVB->bLocked ) {
-				pVB->pDXVB->Lock( pVB->nLockOffset, pVB->nLockBytes, (BYTE **)&pVB->pLockBuf, D3DLOCK_NOOVERWRITE );
+				BYTE *pNewLockBuf = NULL;
+				pVB->pDXVB->Lock( pVB->nLockOffset, pVB->nLockBytes, &pNewLockBuf, D3DLOCK_NOOVERWRITE );
+				pVB->pLockBuf = pNewLockBuf;
 			}
 		}
 	}

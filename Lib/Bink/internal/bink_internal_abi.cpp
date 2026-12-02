@@ -702,6 +702,13 @@ HBINK RADEXPLINK BinkOpen(const char* name, U32 flags) {
   QueryPerformanceFrequency(&movie->qpcFreq);
   movie->FrameNum = 1;
 
+#if defined(__APPLE__)
+  /* The game passes a Windows path, and the fallback below opens it with fopen. */
+  char posixName[1024];
+  ma_PosixPath(posixName, sizeof(posixName), name);
+  name = posixName;
+#endif
+
   std::string error;
   if (!openMapped(movie, name, &error)) {
     /* Mapping is an optimisation; a shared/network path can fail.  Fall back

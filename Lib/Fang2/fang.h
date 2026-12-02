@@ -347,17 +347,39 @@
 // must be the same as in the 32-bit build. In the 64-bit build the field holds the low 32 bits
 // of the address and behaves as a Type pointer in expressions. A cast of the field to u32
 // gives the stored value, which is a file offset before the loader has fixed the field up.
+// An address outside the 4 GB window, such as a Direct3D object, is stored as a table number
+// at or above FANG_PTR32_OUTSIDE (see ma_window_OutsideHandle).
 #if defined(__LP64__) && defined(__cplusplus)
+	#define FANG_PTR32_OUTSIDE		0xF0000000u
+
+	static inline u32 fang_Ptr32Pack( const void *pTarget ) {
+		unsigned long long nAddress = (unsigned long long)pTarget;
+		if( !nAddress || ( ( nAddress >> 32 ) == 1 && (u32)nAddress < FANG_PTR32_OUTSIDE ) ) {
+			return (u32)nAddress;
+		}
+		return ma_window_OutsideHandle( pTarget );
+	}
+	static inline void *fang_Ptr32Unpack( u32 nValue ) {
+		return nValue < FANG_PTR32_OUTSIDE ? fang_Ptr( nValue ) : ma_window_OutsideTarget( nValue );
+	}
+
 	template< class T > struct CFPtr32 {
 		u32 m_nLowBits;
 
 		CFPtr32() = default;
-		inline CFPtr32( T *pTarget ) : m_nLowBits( (u32)(unsigned long)pTarget ) {}
-		inline CFPtr32 &operator=( T *pTarget ) { m_nLowBits = (u32)(unsigned long)pTarget; return *this; }
-		inline operator T *() const { return (T *)fang_Ptr( m_nLowBits ); }
-		inline T *operator->() const { return (T *)fang_Ptr( m_nLowBits ); }
+		inline CFPtr32( T *pTarget ) : m_nLowBits( fang_Ptr32Pack( pTarget ) ) {}
+		inline CFPtr32 &operator=( T *pTarget ) { m_nLowBits = fang_Ptr32Pack( pTarget ); return *this; }
+		inline operator T *() const { return (T *)fang_Ptr32Unpack( m_nLowBits ); }
+		inline T *operator->() const { return (T *)fang_Ptr32Unpack( m_nLowBits ); }
 		inline explicit operator u32() const { return m_nLowBits; }
-		template< class U > inline explicit operator U *() const { return (U *)fang_Ptr( m_nLowBits ); }
+		inline explicit operator s32() const { return (s32)m_nLowBits; }
+		template< class U > inline explicit operator U *() const { return (U *)fang_Ptr32Unpack( m_nLowBits ); }
+		inline CFPtr32 &operator+=( long nCount ) { return *this = (T *)*this + nCount; }
+		inline CFPtr32 &operator-=( long nCount ) { return *this = (T *)*this - nCount; }
+		inline CFPtr32 &operator++() { return *this = (T *)*this + 1; }
+		inline CFPtr32 &operator--() { return *this = (T *)*this - 1; }
+		inline T *operator++( int ) { T *pOld = *this; *this = pOld + 1; return pOld; }
+		inline T *operator--( int ) { T *pOld = *this; *this = pOld - 1; return pOld; }
 	};
 	#define FPTR32( Type )			CFPtr32< Type >
 #else
@@ -686,6 +708,10 @@ extern void* fang_ConvertEndian( void *ptr );
 s8 fang_ConvertEndian( s8 num );
 u8 fang_ConvertEndian( u8 num );
 char fang_ConvertEndian( char num );
+#if defined(__LP64__) && defined(__cplusplus)
+	// The endian change of a 4-byte pointer field works on its stored 32 bits.
+	template< class T > inline CFPtr32< T > fang_ConvertEndian( CFPtr32< T > Field ) { Field.m_nLowBits = fang_ConvertEndian( Field.m_nLowBits ); return Field; }
+#endif
 
 
 
