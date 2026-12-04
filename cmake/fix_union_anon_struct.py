@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # /// script
-# requires-python = ">=3.9"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 """Unwrap anonymous structs used as union members: 'struct { T n; };' -> 'T n;'.

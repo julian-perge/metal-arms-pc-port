@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # /// script
-# requires-python = ">=3.9"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 """Rewrite MSVC hex literals ('00h', 'FFFFFFFFh') to C form ('0x00', '0xFFFFFFFF').

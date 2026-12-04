@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # /// script
-# requires-python = ">=3.9"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 r"""Convert backslashes to forward slashes in quoted #include targets.

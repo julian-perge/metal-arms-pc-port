@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # /// script
-# requires-python = ">=3.9"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 """Checks a Metal Arms master file (mettlearms_xb.mst) the way the engine reads it at startup.
@@ -52,7 +52,7 @@ def main(path):
     )
     if version != VERSION:
         bad.append(f"version 0x{version:08X}, expected 0x{VERSION:08X}")
-    for (name, want), got in zip(COMPILERS, struct.unpack_from("<10I", data, 32)):
+    for (name, want), got in zip(COMPILERS, struct.unpack_from("<10I", data, 32), strict=True):
         if got != want:
             bad.append(f"{name} compiler version 0x{got:X}, expected 0x{want:X}")
     if size != len(data):

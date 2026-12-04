@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # /// script
-# requires-python = ">=3.9"
+# requires-python = ">=3.15"
 # dependencies = []
 # ///
 """Compares one CSV table that the game has loaded with a parse of the same file bytes.
