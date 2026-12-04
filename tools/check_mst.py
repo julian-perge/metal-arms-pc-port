@@ -1,11 +1,16 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.9"
+# dependencies = []
+# ///
 """Checks a Metal Arms master file (mettlearms_xb.mst) the way the engine reads it at startup.
 
     python3 tools/check_mst.py [assets/mettlearms_xb.mst]
 
 _ReadMasterDir in Lib/Fang2/ffile.cpp logs "Switching to Directory Mode" and goes on with no error
 when the header is not exact, and the game then fails later. The layout is FDataPrjFile_Header_t
-and FDataPrjFile_Entry_t in Lib/Fang2/fdata.h. Prints PASS or FAIL lines and exits 0 only when all pass.
+and FDataPrjFile_Entry_t in Lib/Fang2/fdata.h. Prints PASS or FAIL lines and exits 0 only when
+all pass.
 """
 
 import struct
@@ -13,7 +18,8 @@ import sys
 import zlib
 from pathlib import Path
 
-HEADER = 108  # FDataPrjFile_Header_t: FVersionHeader_t, 6 counts and offsets, 10 compiler versions, 36 reserved
+# FDataPrjFile_Header_t: FVersionHeader_t, 6 counts and offsets, 10 compiler versions, 36 reserved
+HEADER = 108
 ENTRY = 36  # FDataPrjFile_Entry_t
 SUPPORT_ENTRY = 20  # FDataPrjFile_SupportEntry_t
 SIGNATURE = b"FANG"  # FVERSION_FILE_SIGNATURE
@@ -63,7 +69,8 @@ def main(path):
             bad.append(f"entry {i} has the name '{name}', not a lowercase name")
         if start < data_offset or start + length > len(data):
             bad.append(
-                f"entry '{name}' spans {start} to {start + length}, outside {data_offset} to {len(data)}"
+                f"entry '{name}' spans {start} to {start + length}, "
+                f"outside {data_offset} to {len(data)}"
             )
         if start % ALIGNMENT:
             unaligned.append(name)
@@ -76,12 +83,14 @@ def main(path):
     if bad:
         return 1
     print(
-        f"PASS: {path}: signature, version 0x{VERSION:08X}, the {len(COMPILERS)} compiler versions and the size match"
+        f"PASS: {path}: signature, version 0x{VERSION:08X}, "
+        f"the {len(COMPILERS)} compiler versions and the size match"
     )
     print(f"PASS: {used} entries lie inside the data, with lowercase names and unique name CRCs")
     if unaligned:
         print(
-            f"NOTE: {len(unaligned)} entries do not start on a multiple of {ALIGNMENT}, for example {', '.join(unaligned[:5])}"
+            f"NOTE: {len(unaligned)} entries do not start on a multiple of {ALIGNMENT}, "
+            f"for example {', '.join(unaligned[:5])}"
         )
     return 0
 

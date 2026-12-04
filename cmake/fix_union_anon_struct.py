@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Unwrap anonymous structs used as union members: 'struct { T n; };' -> 'T n;'
+# /// script
+# requires-python = ">=3.9"
+# dependencies = []
+# ///
+"""Unwrap anonymous structs used as union members: 'struct { T n; };' -> 'T n;'.
 
 The engine's math types are type-punning unions, e.g. CFVec3A:
 
@@ -21,7 +25,10 @@ so '.v4a' / '.m_Pos' resolve exactly as before and the layout is byte-for-byte
 unchanged. Scalar-typed anonymous structs are left untouched.
 """
 
-import re, sys, os
+import os
+import re
+import sys
+from pathlib import Path
 
 DECL = re.compile(
     rb"^\s*((?:const\s+)?(?:unsigned\s+|signed\s+)?[A-Za-z_]\w*)\s*((?:\w+\s*(?:,\s*\w+\s*)*)?);\s*(//[^\r\n]*)?$"
@@ -69,7 +76,7 @@ def match_brace(b, i):
 
 
 def process(path):
-    b = open(path, "rb").read()
+    b = Path(path).read_bytes()
     changed = 0
     # Repeatedly find the first un-unwrapped `struct {` directly inside a union.
     while True:
@@ -126,7 +133,7 @@ def process(path):
         b = b[:s] + b"\r\n".join(parts) + b[e:]
         changed += 1
     if changed:
-        open(path, "wb").write(b)
+        Path(path).write_bytes(b)
         print(f"  {changed:3d}  {path}")
     return changed
 
@@ -136,5 +143,5 @@ for root in sys.argv[1:]:
     for dp, _, fns in os.walk(root):
         for fn in sorted(fns):
             if fn.endswith((".h", ".inl", ".cpp")):
-                total += process(os.path.join(dp, fn))
+                total += process(os.path.join(dp, fn))  # noqa: PTH118
 print("total unwrapped:", total)

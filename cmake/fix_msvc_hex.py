@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.9"
+# dependencies = []
+# ///
 """Rewrite MSVC hex literals ('00h', 'FFFFFFFFh') to C form ('0x00', '0xFFFFFFFF').
 
 The engine's vector math is hand-written x86 inline assembly written for
@@ -11,7 +15,10 @@ are delimited like real literals, so identifiers such as "length" or
 "Push" are never touched.
 """
 
-import re, sys, os
+import os
+import re
+import sys
+from pathlib import Path
 
 # A literal: 1+ hex digits then 'h', delimited by whitespace/punctuation.
 LIT = re.compile(rb"(?<=[ \t,\(\[\{=+\-*/%&|^~!<>])([0-9A-Fa-f]+)h(?=[ \t,)\]\};\r\n+\-*/%&|])")
@@ -51,10 +58,10 @@ def rewrite(data: bytes) -> tuple[bytes, int]:
 def main(paths):
     total = 0
     for p in paths:
-        b = open(p, "rb").read()
+        b = Path(p).read_bytes()
         nb, n = rewrite(b)
         if n:
-            open(p, "wb").write(nb)
+            Path(p).write_bytes(nb)
             print(f"  {n:4d}  {p}")
             total += n
     print(f"total literals rewritten: {total}")
@@ -63,11 +70,13 @@ def main(paths):
 if __name__ == "__main__":
     files = []
     for root in sys.argv[1:]:
-        if os.path.isfile(root):
+        if Path(root).is_file():
             files.append(root)
             continue
         for dp, _, fns in os.walk(root):
-            for fn in fns:
-                if fn.endswith((".c", ".cpp", ".h", ".inl", ".hpp")):
-                    files.append(os.path.join(dp, fn))
+            files.extend(
+                os.path.join(dp, fn)  # noqa: PTH118
+                for fn in fns
+                if fn.endswith((".c", ".cpp", ".h", ".inl", ".hpp"))
+            )
     main(files)
