@@ -6,9 +6,11 @@ not, so 'fcamshake.h' does not resolve when the file is FCamShake.h. This
 walks each include path and rewrites the quoted target to the real filename,
 preserving the original relative form.
 """
+
 import os, re, sys
 
 INC = re.compile(rb'#\s*include\s+"([^"]+)"')
+
 
 def resolve(name, incdirs):
     """Try name, then name.lower(), then case-insensitive search."""
@@ -20,6 +22,7 @@ def resolve(name, incdirs):
             return cand
     return None
 
+
 def resolve_ci(target, searchdirs):
     """Case-insensitively resolve a quoted include target.
 
@@ -27,7 +30,7 @@ def resolve_ci(target, searchdirs):
     because the tree also gets *directory* names wrong: the real path is
     App/ma/Ai/AIMain.h but sources write "AI/aimain.h".
     """
-    parts = [p for p in target.replace('\\', '/').split('/') if p and p != '.']
+    parts = [p for p in target.replace("\\", "/").split("/") if p and p != "."]
     if not parts:
         return None
     for sd in searchdirs:
@@ -52,29 +55,31 @@ def resolve_ci(target, searchdirs):
         if ok and (os.path.isfile(cur) or os.path.isdir(cur)):
             # Report the corrected target with the same relative shape.
             fixed = os.path.relpath(cur, sd)
-            return fixed.replace(os.sep, '/'), cur
+            return fixed.replace(os.sep, "/"), cur
     return None
 
+
 def process(path, incdirs):
-    b = open(path, 'rb').read()
+    b = open(path, "rb").read()
     hits = []
 
     def sub(m):
         target = m.group(1).decode()
         if resolve(target, incdirs):
-            return m.group(0)                     # already correct
+            return m.group(0)  # already correct
         r = resolve_ci(target, [os.path.dirname(path)] + list(incdirs))
         if r and r[0] != target:
             newtarget, realpath = r
             hits.append((target, realpath))
             return b'#include "' + newtarget.encode() + b'"'
-        hits.append((target, None))               # genuinely absent
+        hits.append((target, None))  # genuinely absent
         return m.group(0)
 
     out = INC.sub(sub, b)
     if out != b:
-        open(path, 'wb').write(out)
+        open(path, "wb").write(out)
     return hits
+
 
 def main(roots):
     # Every argument is scanned AND searched, so one invocation covers the whole
@@ -87,7 +92,7 @@ def main(roots):
             continue
         for dp, _, fns in os.walk(root):
             for fn in sorted(fns):
-                if not fn.endswith(('.c', '.cpp', '.h', '.inl')):
+                if not fn.endswith((".c", ".cpp", ".h", ".inl")):
                     continue
                 p = os.path.join(dp, fn)
                 for target, real in process(p, incdirs):
@@ -99,5 +104,6 @@ def main(roots):
                         missing += 1
     print(f"case-fixed: {fixed}   missing: {missing}")
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     main(sys.argv[1:])

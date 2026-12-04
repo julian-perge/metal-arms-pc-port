@@ -10,25 +10,29 @@ Only tokens inside __asm { ... } blocks are rewritten, and only when they
 are delimited like real literals, so identifiers such as "length" or
 "Push" are never touched.
 """
+
 import re, sys, os
 
 # A literal: 1+ hex digits then 'h', delimited by whitespace/punctuation.
-LIT = re.compile(
-    rb'(?<=[ \t,\(\[\{=+\-*/%&|^~!<>])([0-9A-Fa-f]+)h(?=[ \t,)\]\};\r\n+\-*/%&|])')
+LIT = re.compile(rb"(?<=[ \t,\(\[\{=+\-*/%&|^~!<>])([0-9A-Fa-f]+)h(?=[ \t,)\]\};\r\n+\-*/%&|])")
+
 
 def rewrite(data: bytes) -> tuple[bytes, int]:
     out, changed, pos = bytearray(), 0, 0
     # Walk __asm { ... } regions. Blocks do not nest in this codebase.
-    for m in re.finditer(rb'__asm\s*\{', data):
+    for m in re.finditer(rb"__asm\s*\{", data):
         # flush untouched text before this block
-        out += data[pos:m.end()]
+        out += data[pos : m.end()]
         # find matching close brace
         depth, i = 1, m.end()
         while i < len(data) and depth:
-            if data[i:i+1] == b'{': depth += 1
-            elif data[i:i+1] == b'}': depth -= 1
+            if data[i : i + 1] == b"{":
+                depth += 1
+            elif data[i : i + 1] == b"}":
+                depth -= 1
             i += 1
-        body = data[m.end():i]
+        body = data[m.end() : i]
+
         def sub(mm):
             nonlocal changed
             tok = mm.group(1)
@@ -36,24 +40,27 @@ def rewrite(data: bytes) -> tuple[bytes, int]:
             if len(tok) < 2:
                 return mm.group(0)
             changed += 1
-            return b'0x' + tok
+            return b"0x" + tok
+
         out += LIT.sub(sub, body)
         pos = i
     out += data[pos:]
     return bytes(out), changed
 
+
 def main(paths):
     total = 0
     for p in paths:
-        b = open(p, 'rb').read()
+        b = open(p, "rb").read()
         nb, n = rewrite(b)
         if n:
-            open(p, 'wb').write(nb)
+            open(p, "wb").write(nb)
             print(f"  {n:4d}  {p}")
             total += n
     print(f"total literals rewritten: {total}")
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     files = []
     for root in sys.argv[1:]:
         if os.path.isfile(root):
@@ -61,6 +68,6 @@ if __name__ == '__main__':
             continue
         for dp, _, fns in os.walk(root):
             for fn in fns:
-                if fn.endswith(('.c', '.cpp', '.h', '.inl', '.hpp')):
+                if fn.endswith((".c", ".cpp", ".h", ".inl", ".hpp")):
                     files.append(os.path.join(dp, fn))
     main(files)
