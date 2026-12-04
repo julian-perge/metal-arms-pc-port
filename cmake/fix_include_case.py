@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
 """Rewrite #include "..." targets to the on-disk spelling.
 
 Visual Studio and the CodeWarrior-era build were case-insensitive; GCC is
@@ -6,19 +10,25 @@ not, so 'fcamshake.h' does not resolve when the file is FCamShake.h. This
 walks each include path and rewrites the quoted target to the real filename,
 preserving the original relative form.
 """
-import os, re, sys
+
+import os
+import re
+import sys
+from pathlib import Path
 
 INC = re.compile(rb'#\s*include\s+"([^"]+)"')
 
+
 def resolve(name, incdirs):
     """Try name, then name.lower(), then case-insensitive search."""
-    if os.path.isfile(name):
+    if Path(name).is_file():
         return name
     for d in incdirs:
-        cand = os.path.join(d, name)
-        if os.path.isfile(cand):
-            return cand
+        cand = Path(d) / name
+        if cand.is_file():
+            return str(cand)
     return None
+
 
 def resolve_ci(target, searchdirs):
     """Case-insensitively resolve a quoted include target.
@@ -27,69 +37,71 @@ def resolve_ci(target, searchdirs):
     because the tree also gets *directory* names wrong: the real path is
     App/ma/Ai/AIMain.h but sources write "AI/aimain.h".
     """
-    parts = [p for p in target.replace('\\', '/').split('/') if p and p != '.']
+    parts = [p for p in target.replace("\\", "/").split("/") if p and p != "."]
     if not parts:
         return None
     for sd in searchdirs:
         cur = sd
         ok = True
         for part in parts:
-            cand = os.path.join(cur, part)
-            if os.path.isdir(cand) or os.path.isfile(cand):
+            cand = os.path.join(cur, part)  # noqa: PTH118
+            if Path(cand).is_dir() or Path(cand).is_file():
                 cur = cand
                 continue
             low = part.lower()
             match = None
-            if os.path.isdir(cur):
-                for fn in os.listdir(cur):
-                    if fn.lower() == low:
-                        match = fn
+            if Path(cur).is_dir():
+                for entry in Path(cur).iterdir():
+                    if entry.name.lower() == low:
+                        match = entry.name
                         break
             if match is None:
                 ok = False
                 break
-            cur = os.path.join(cur, match)
-        if ok and (os.path.isfile(cur) or os.path.isdir(cur)):
+            cur = os.path.join(cur, match)  # noqa: PTH118
+        if ok and (Path(cur).is_file() or Path(cur).is_dir()):
             # Report the corrected target with the same relative shape.
             fixed = os.path.relpath(cur, sd)
-            return fixed.replace(os.sep, '/'), cur
+            return fixed.replace(os.sep, "/"), cur
     return None
 
+
 def process(path, incdirs):
-    b = open(path, 'rb').read()
+    b = Path(path).read_bytes()
     hits = []
 
     def sub(m):
         target = m.group(1).decode()
         if resolve(target, incdirs):
-            return m.group(0)                     # already correct
-        r = resolve_ci(target, [os.path.dirname(path)] + list(incdirs))
+            return m.group(0)  # already correct
+        r = resolve_ci(target, [os.path.dirname(path), *incdirs])  # noqa: PTH120
         if r and r[0] != target:
             newtarget, realpath = r
             hits.append((target, realpath))
             return b'#include "' + newtarget.encode() + b'"'
-        hits.append((target, None))               # genuinely absent
+        hits.append((target, None))  # genuinely absent
         return m.group(0)
 
     out = INC.sub(sub, b)
     if out != b:
-        open(path, 'wb').write(out)
+        Path(path).write_bytes(out)
     return hits
+
 
 def main(roots):
     # Every argument is scanned AND searched, so one invocation covers the whole
     # project. An earlier version walked only argv[1] and treated the rest as
     # include dirs, which silently skipped every other tree.
-    incdirs = [r for r in roots if os.path.isdir(r)]
+    incdirs = [r for r in roots if Path(r).is_dir()]
     fixed = missing = 0
     for root in roots:
-        if not os.path.isdir(root):
+        if not Path(root).is_dir():
             continue
         for dp, _, fns in os.walk(root):
             for fn in sorted(fns):
-                if not fn.endswith(('.c', '.cpp', '.h', '.inl')):
+                if not fn.endswith((".c", ".cpp", ".h", ".inl")):
                     continue
-                p = os.path.join(dp, fn)
+                p = os.path.join(dp, fn)  # noqa: PTH118
                 for target, real in process(p, incdirs):
                     if real:
                         print(f"  {target}  ->  {real}   ({p})")
@@ -99,5 +111,6 @@ def main(roots):
                         missing += 1
     print(f"case-fixed: {fixed}   missing: {missing}")
 
-if __name__ == '__main__':
+
+if __name__ == "__main__":
     main(sys.argv[1:])

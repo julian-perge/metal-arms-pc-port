@@ -1,4 +1,8 @@
 #!/usr/bin/env python3
+# /// script
+# requires-python = ">=3.15"
+# dependencies = []
+# ///
 """Compares one CSV table that the game has loaded with a parse of the same file bytes.
 
     python3 tools/check_csv.py <master file> <file> <table> <game log>
@@ -7,23 +11,31 @@ The game logs the table when MA_CSV_DUMP=<file>:<table> is set (_DumpTablesIfAsk
 read through the pointers that its loader fixed up. This script reads <file> out of the master file and parses
 FDataGamFile_Header_t (16 bytes), FDataGamFile_Table_t (16 bytes) and FDataGamFile_Field_t (12 bytes) of
 Lib/Fang2/fdata.h. The two must agree field by field. Prints PASS or FAIL lines and exits 0 only when they agree.
-"""
+"""  # noqa: E501
+
 import re
 import struct
 import sys
 from pathlib import Path
 
-FIELD_RE = re.compile(r"^\[ma\] csv dump table=(\d+) field=(\d+) type=(\d+) len=(\d+) part=(\d+) data=([0-9a-f]*)\s*$", re.M)
-END_RE = re.compile(r"^\[ma\] csv dump end file=\S+ table=\S+ tables=(\d+)", re.M)
+FIELD_RE = re.compile(
+    r"^\[ma\] csv dump table=(\d+) field=(\d+) type=(\d+) len=(\d+) part=(\d+) "
+    r"data=([0-9a-f]*)\s*$",
+    re.MULTILINE,
+)
+END_RE = re.compile(r"^\[ma\] csv dump end file=\S+ table=\S+ tables=(\d+)", re.MULTILINE)
 TYPES = {0: "string", 1: "float", 2: "wide string"}
 
 
 def from_file(mst, name, table):
-    """{(table index, field index): (type, string length, data hex)} of every table with that key string."""
+    """Map each field of every table with that key string to its type, length and data.
+
+    The map is {(table index, field index): (type, string length, data hex)}.
+    """
     for i in range(struct.unpack_from("<I", mst, 12)[0]):  # FDataPrjFile_Header_t::nNumEntries
         raw, _, _, start, length = struct.unpack_from("<16sHHII", mst, 108 + 36 * i)
         if raw.split(b"\0")[0].decode("latin-1") == name.lower():
-            data = mst[start:start + length]
+            data = mst[start : start + length]
             break
     else:
         raise SystemExit(f"FAIL: the master file has no entry '{name}'")
@@ -31,11 +43,15 @@ def from_file(mst, name, table):
     num_tables, tables = struct.unpack_from("<II", data, 4)
     for t in range(num_tables):
         key, _, num_fields, _, first = struct.unpack_from("<IIHHI", data, tables + 16 * t)
-        if data[key:data.index(b"\0", key)].decode("latin-1").lower() != table.lower():
+        if data[key : data.index(b"\0", key)].decode("latin-1").lower() != table.lower():
             continue
         for f in range(num_fields):
             kind, value, strlen = struct.unpack_from("<III", data, first + 12 * f)
-            raw = struct.pack("<I", value) if kind == 1 else data[value:value + strlen * (2 if kind == 2 else 1)]
+            raw = (
+                struct.pack("<I", value)
+                if kind == 1
+                else data[value : value + strlen * (2 if kind == 2 else 1)]
+            )
             fields[(t, f)] = (kind, strlen, raw.hex())
     return fields
 
@@ -50,7 +66,7 @@ def from_log(text):
 
 
 def main(mst_path, name, table, log_path):
-    text = Path(log_path).read_text(errors="replace")
+    text = Path(log_path).read_text(encoding="utf-8", errors="replace")
     if not END_RE.search(text):
         print(f"FAIL: the game log has no end line of the dump of {name}")
         return 1
@@ -60,11 +76,17 @@ def main(mst_path, name, table, log_path):
         return 1
     bad = [key for key in sorted(set(want) | set(got)) if want.get(key) != got.get(key)]
     for t, f in bad[:10]:
-        print(f"FAIL: table {t} field {f}: the file has {want.get((t, f))}, the game has {got.get((t, f))}")
+        print(
+            f"FAIL: table {t} field {f}: the file has {want.get((t, f))}, "
+            f"the game has {got.get((t, f))}"
+        )
     if bad:
         return 1
     kinds = ", ".join(f"{sum(1 for k, _, _ in want.values() if k == n)} {TYPES[n]}" for n in TYPES)
-    print(f"PASS: {name} table '{table}': the {len(want)} fields that the game loaded agree with the file ({kinds})")
+    print(
+        f"PASS: {name} table '{table}': the {len(want)} fields that the game loaded "
+        f"agree with the file ({kinds})"
+    )
     return 0
 
 
