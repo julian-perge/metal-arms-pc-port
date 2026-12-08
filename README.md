@@ -229,7 +229,7 @@ The checks use these environment switches: `MA_MUTE=1`, `MA_LOG=<file>`,
 `MA_SOUND_OUT=<file>`, `MA_LONG_FRAME=<frame>:<ms>`, `MA_LEVEL_WIN=<frame>` and `MA_CSV_DUMP=<file>:<table>`.
 `tools/macos_drive.py` describes each one. `MA_CHECK_SIZE=<width>x<height>` sets the picture size that `tools/check_macos.sh` writes to `ma_win.ini`. `tools/log_patterns.toml` maps the
 log lines of `MA_POS_TRACE` and `MA_SOUND_PEAKS` to the frame rate and the
-sound peaks, for the `log_measure.py` script.
+sound peaks, for the `log-measure` command.
 
 The Windows build reads the same switches except `MA_MUTE` and `MA_SOUND_OUT`,
 so a test run on Windows can drive the game and read its frames and its log in
