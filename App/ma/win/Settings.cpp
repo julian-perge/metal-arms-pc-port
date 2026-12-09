@@ -44,10 +44,9 @@ void CSettings::SetSettingsFilename( cchar *pszSettingsFilenameOnly ) {
 	// Win32 resolves a bare filename against the Windows directory, so passing
 	// "ma_win.ini" through unchanged landed the settings file in C:\Windows:
 	// fine under Wine (that is just ~/.wine/drive_c/windows) but wrong, and
-	// usually unwritable for a normal user, on a real Windows install. Anchor
-	// it to the executable's own directory so it sits beside the exe like
-	// every other file this port writes. A name the caller already made
-	// absolute (drive letter or leading slash) is left alone.
+	// usually unwritable for a normal user, on a real Windows install. Keep
+	// mutable state in a stable user-data folder beside the exe. A name the
+	// caller already made absolute (drive letter or leading slash) is left alone.
 	_sSettingsFilename = pszSettingsFilenameOnly;
 
 	if( pszSettingsFilenameOnly && pszSettingsFilenameOnly[0] &&
@@ -60,10 +59,15 @@ void CSettings::SetSettingsFilename( cchar *pszSettingsFilenameOnly ) {
 			char *pSlash = strrchr( szFull, '\\' );
 			if( !pSlash ) pSlash = strrchr( szFull, '/' );
 			if( pSlash &&
-				( ( ( (size_t)( pSlash + 1 ) - (size_t)szFull ) + strlen( pszSettingsFilenameOnly ) ) < MAX_PATH ) )
+				( ( ( (size_t)( pSlash + 1 ) - (size_t)szFull ) +
+					strlen( "user-data\\" ) + strlen( pszSettingsFilenameOnly ) ) < MAX_PATH ) )
 			{
-				strcpy( pSlash + 1, pszSettingsFilenameOnly );
-				_sSettingsFilename = szFull;
+				strcpy( pSlash + 1, "user-data\\" );
+				const BOOL bCreated = CreateDirectoryA( szFull, NULL );
+				if( bCreated || GetLastError() == ERROR_ALREADY_EXISTS ) {
+					strcat( szFull, pszSettingsFilenameOnly );
+					_sSettingsFilename = szFull;
+				}
 			}
 		}
 	}
