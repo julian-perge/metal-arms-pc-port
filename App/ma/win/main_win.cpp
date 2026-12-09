@@ -456,7 +456,9 @@ static BOOL _bModRootFromEnvironment = FALSE;
 static BOOL _bModsEnabled = FALSE;  // launcher checkbox; default off = retail behavior
 static char _szGameRootPath[512]	= "";  // dir of master file, trailing slash; loose .wvs live here
 static char _szExeDir[512]		= "";  // exe dir, trailing slash
-static char _szAssetsDir[512]		= "";  // <exe>\assets\ when that layout is present
+static char _szAssetsDir[512]		= "";  // nearest assets\ folder at or above the exe
+static char _szUserDataDir[512]		= "";  // <exe>\user-data\, ignored by git
+static char _szSaveDir[512]		= "";  // <exe>\user-data\saves\ directory
 static char _szLevelFile[256]	= "";
 static char _szScreenshotDir[512]	= "";
 static u32  _nScreenWidth			= 640;
@@ -566,6 +568,10 @@ static void _BuildExeDir( void )
 	if( pFwd && ( !pSlash || pFwd > pSlash ) ) pSlash = pFwd;
 	if( pSlash ) { *(pSlash + 1) = '\0'; }
 	else { _szExeDir[0] = '\0'; }
+	snprintf( _szUserDataDir, sizeof(_szUserDataDir), "%suser-data\\", _szExeDir );
+	snprintf( _szSaveDir, sizeof(_szSaveDir), "%ssaves\\", _szUserDataDir );
+	CreateDirectoryA( _szUserDataDir, NULL );
+	CreateDirectoryA( _szSaveDir, NULL );
 }
 
 static BOOL _FileExistsA( const char *pszPath )
@@ -573,23 +579,42 @@ static BOOL _FileExistsA( const char *pszPath )
 	return( pszPath && pszPath[0] && GetFileAttributesA( pszPath ) != INVALID_FILE_ATTRIBUTES );
 }
 
-// Phase 1 portable layout: prefer <exe>\assets\mettlearms_xb.mst. Keep the
-// stored/current path and the old flat <exe>\mettlearms_xb.mst as fallbacks,
-// so existing installs keep working and a moved folder self-heals.
+// Prefer the nearest <dir>\assets\mettlearms_xb.mst at or above the exe. This
+// lets an in-tree build use the checkout's ignored assets symlink without
+// copying the game data beside every build output. Keep the stored/current path
+// and the old flat <exe>\mettlearms_xb.mst as fallbacks for existing installs.
 static void _ResolveAssetPaths( void )
 {
 	char szMst[MAX_PATH];
+	char szSearch[MAX_PATH];
 
 	_BuildExeDir();
 	snprintf( _szAssetsDir, sizeof(_szAssetsDir), "%sassets\\", _szExeDir );
 
-	snprintf( szMst, sizeof(szMst), "%smettlearms_xb.mst", _szAssetsDir );
-	if( _FileExistsA( szMst ) ) {
-		strncpy( _szMasterFile, szMst, sizeof(_szMasterFile) - 1 );
-		_szMasterFile[sizeof(_szMasterFile) - 1] = '\0';
-		return;
+	strncpy( szSearch, _szExeDir, sizeof(szSearch) - 1 );
+	szSearch[sizeof(szSearch) - 1] = '\0';
+	for( ;; ) {
+		snprintf( _szAssetsDir, sizeof(_szAssetsDir), "%sassets\\", szSearch );
+		snprintf( szMst, sizeof(szMst), "%smettlearms_xb.mst", _szAssetsDir );
+		if( _FileExistsA( szMst ) ) {
+			strncpy( _szMasterFile, szMst, sizeof(_szMasterFile) - 1 );
+			_szMasterFile[sizeof(_szMasterFile) - 1] = '\0';
+			return;
+		}
+
+		size_t nLen = strlen( szSearch );
+		while( nLen && ( szSearch[nLen - 1] == '\\' || szSearch[nLen - 1] == '/' ) ) {
+			szSearch[--nLen] = '\0';
+		}
+		char *pSlash = strrchr( szSearch, '\\' );
+		char *pFwd = strrchr( szSearch, '/' );
+		if( pFwd && ( !pSlash || pFwd > pSlash ) ) pSlash = pFwd;
+		if( !pSlash ) break;
+		pSlash[1] = '\0';
 	}
 
+	// No ancestor had assets. Restore the original extraction destination.
+	snprintf( _szAssetsDir, sizeof(_szAssetsDir), "%sassets\\", _szExeDir );
 	if( _szMasterFile[0] && _FileExistsA( _szMasterFile ) ) {
 		return;
 	}
@@ -1043,7 +1068,12 @@ static void _OnExtractIso( HWND hwndDlg )
 	}
 
 	char szDest[1024];
-	snprintf( szDest, sizeof(szDest), "%sassets", _szExeDir );
+	strncpy( szDest, _szAssetsDir, sizeof(szDest) - 1 );
+	szDest[sizeof(szDest) - 1] = '\0';
+	size_t nDest = strlen( szDest );
+	while( nDest && ( szDest[nDest - 1] == '\\' || szDest[nDest - 1] == '/' ) ) {
+		szDest[--nDest] = '\0';
+	}
 	char szMst[1024];
 	snprintf( szMst, sizeof(szMst), "%s\\mettlearms_xb.mst", szDest );
 
@@ -1055,10 +1085,14 @@ static void _OnExtractIso( HWND hwndDlg )
 		}
 	}
 	if( eProbe == XISO_PROBE_OK && ( uRegion & 0x1 ) ) {
-		if( MessageBoxA( hwndDlg,
-			"Extract the disc image into the assets folder next to the exe?\n\n"
+		char szPrompt[1024];
+		snprintf( szPrompt, sizeof(szPrompt),
+			"Extract the disc image into the portable assets folder?\n\n"
+			"Destination: %s\n\n"
 			"This can take a minute for a full-disc image.",
-			"Metal Arms", MB_OKCANCEL | MB_ICONINFORMATION ) != IDOK ) {
+			szDest );
+		if( MessageBoxA( hwndDlg, szPrompt, "Metal Arms",
+			MB_OKCANCEL | MB_ICONINFORMATION ) != IDOK ) {
 			return;
 		}
 	} else {
@@ -1534,8 +1568,8 @@ static BOOL _RunGame( void )
 	GameloopParms.BGColorRGB				= NULL;
 	GameloopParms.pExitFunc				= _GameloopExitFunction;
 	GameloopParms.pMinFunc				= _GameloopMinimizeFunction;
-	GameloopParms.nMemCardUsageFlags		= GAMELOOP_MEMCARD_NONE;
-	GameloopParms.pszMemCardDir			= "";
+	GameloopParms.nMemCardUsageFlags		= GAMELOOP_DEFAULT_MEMCARD_SLOT;
+	GameloopParms.pszMemCardDir			= _szSaveDir;
 	GameloopParms.pauInputEmulationMap	= NULL;
 	GameloopParms.pszInputEmulationDevName	= NULL;
 	GameloopParms.bInstallAudio			= TRUE;
