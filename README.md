@@ -89,10 +89,13 @@ First run:
    warns if it is not the tested USA release, or if no `default.xbe` is
    present. Alternatively, place your already-extracted disc contents in
    `assets/` so that `mettlearms_xb.mst` sits at its top.
-3. Press play. Profiles live in `user-data/saves/profile-*`; an old flat
-   `profile-*` next to the exe is migrated there on first start. A build inside
-   the source tree walks up from its exe directory and uses the first ancestor
-   `assets/mettlearms_xb.mst`, so the top-level game-data symlink is enough.
+3. Press play. Profiles live in `user-data/saves/profile-*`. On first start,
+   the profiles of an older layout (`saves/profile-*` or a flat `profile-*`
+   next to the exe) and an old `ma_win.ini` next to the exe move into
+   `user-data/`. A file already in `user-data/` is never replaced. A build
+   inside the source tree walks up from its exe directory and uses the first
+   ancestor `assets/mettlearms_xb.mst`, so the top-level game-data symlink is
+   enough.
 
 ### Mod profiles (`mods/`)
 
