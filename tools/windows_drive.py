@@ -99,20 +99,37 @@ def process_path(pid):
         kernel32.CloseHandle(handle)
 
 
+class ProbeError(RuntimeError):
+    pass
+
+
+TASKLIST_ROW_RE = re.compile(r'^"[^"]+","(\d+)"')
+
+
 def exe_pids(exe):
-    """Returns the PIDs of the processes that run exactly this exe file, whatever their session."""
+    """Returns the PIDs of the processes that run exactly this exe file, whatever their session.
+
+    Raises ProbeError when tasklist fails or prints something that is not a process list.
+    """
     run = subprocess.run(
         ["tasklist", "/FO", "CSV", "/NH", "/FI", f"IMAGENAME eq {exe.name}"],
         capture_output=True,
         text=True,
         check=False,
     )
+    lines = [line.strip() for line in run.stdout.splitlines() if line.strip()]
+    if run.returncode != 0 or not lines:
+        raise ProbeError(f"tasklist failed (exit {run.returncode}): {run.stdout} {run.stderr}")
     want = os.path.normcase(Path(exe).resolve())
     found = set()
-    for m in re.finditer(r'^"[^"]+","(\d+)"', run.stdout, re.MULTILINE):
-        path = process_path(int(m.group(1)))
-        if path and os.path.normcase(Path(path).resolve()) == want:
-            found.add(int(m.group(1)))
+    for line in lines:
+        row = TASKLIST_ROW_RE.match(line)
+        if not row and not line.startswith("INFO: No tasks are running"):
+            raise ProbeError(f"tasklist printed an unreadable line: {line}")
+        if row:
+            path = process_path(int(row.group(1)))
+            if path and os.path.normcase(Path(path).resolve()) == want:
+                found.add(int(row.group(1)))
     return found
 
 
@@ -157,13 +174,17 @@ class DesktopTask:
             raise SystemExit(f"FAIL: schtasks /Create failed: {created.stdout} {created.stderr}")
         subprocess.run([*schtasks, "/Run"], capture_output=True, check=False)
         end = time.monotonic() + 30
-        while time.monotonic() < end and not self.pids:
-            self.pids = exe_pids(self.exe)
-            if not self.pids:
-                time.sleep(0.25)
+        try:
+            while time.monotonic() < end and not self.pids:
+                self.pids = exe_pids(self.exe)
+                if not self.pids:
+                    time.sleep(0.25)
+        except ProbeError as err:
+            self.stop_quietly()
+            raise SystemExit(f"FAIL: {err}") from err
         if len(self.pids) != 1:
             found = sorted(self.pids)
-            self.stop()
+            self.stop_quietly()
             raise SystemExit(f"FAIL: cannot identify one game process, PIDs {found} run {self.exe}")
         (self.pid,) = self.pids
 
@@ -175,26 +196,41 @@ class DesktopTask:
                 self.returncode = "unknown (the game ended)"
         return None if self.running else self.returncode
 
+    def running_now(self):
+        return self.pid in exe_pids(self.exe)
+
+    def stop_quietly(self):
+        try:
+            left = self.stop()
+        except ProbeError:
+            left = {"unknown"}
+        if left:
+            say(f"FAIL: the game process still runs after the stop, PID {sorted(left, key=str)}")
+
     def stop(self):
-        """Stops the game and deletes the task. Returns False when the game still runs."""
-        end = time.monotonic() + 15
-        left = exe_pids(self.exe)
-        while left and time.monotonic() < end:
-            for pid in left:
-                subprocess.run(
-                    ["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, check=False
-                )
-            time.sleep(0.5)
+        """Stops the game and deletes the task. Returns the PIDs of the game that still run."""
+        try:
+            end = time.monotonic() + 15
             left = exe_pids(self.exe)
-        subprocess.run(
-            ["schtasks.exe", "/TN", self.name, "/Delete", "/F"], capture_output=True, check=False
-        )
-        self.running = False
-        return not left
+            while left and time.monotonic() < end:
+                for pid in left:
+                    subprocess.run(
+                        ["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, check=False
+                    )
+                time.sleep(0.5)
+                left = exe_pids(self.exe)
+            return left
+        finally:
+            subprocess.run(
+                ["schtasks.exe", "/TN", self.name, "/Delete", "/F"],
+                capture_output=True,
+                check=False,
+            )
+            self.running = False
 
 
 def stop_process(proc):
-    """Stops the game. Returns False when it still runs."""
+    """Stops the game. Returns the PIDs that still run."""
     if isinstance(proc, DesktopTask):
         return proc.stop()
     if proc.poll() is None:
@@ -204,7 +240,7 @@ def stop_process(proc):
         except subprocess.TimeoutExpired:
             proc.kill()
             proc.wait(timeout=10)
-    return proc.poll() is not None
+    return set() if proc.poll() is not None else {proc.pid}
 
 
 class Game:
@@ -255,6 +291,11 @@ class Game:
 
     def close(self):
         return stop_process(self.proc)
+
+    def running_now(self):
+        if isinstance(self.proc, DesktopTask):
+            return self.proc.running_now()
+        return self.proc.poll() is None
 
     def text(self):
         text = self.log.read_text(errors="replace")
@@ -370,13 +411,31 @@ def title(args):
     result = 1
     try:
         result = run_title(game, pad, evidence)
+    except ProbeError as err:
+        say(f"FAIL: {err}")
     finally:
-        if not game.close():
-            say("FAIL: the game process still runs after the stop")
-            result = 1
-        if evidence.exists():
-            shutil.copy2(game.log, evidence / LOG_FILE)
+        result = max(result, finish(game, evidence))
     return result
+
+
+def finish(game, evidence):
+    """Stops the game, checks that it is gone, saves the log and scans the saved log for a crash."""
+    try:
+        left = game.close()
+    except ProbeError as err:
+        say(f"FAIL: cannot test whether the game stopped: {err}")
+        return 1
+    if left:
+        say(f"FAIL: the game process still runs after the stop, PID {sorted(left)}")
+        return 1
+    saved = game.log
+    if evidence.exists():
+        saved = evidence / LOG_FILE
+        shutil.copy2(game.log, saved)
+    if found := CRASH_RE.search(saved.read_text(errors="replace")):
+        say(f"FAIL: the final log holds '{found.group(0)}'")
+        return 1
+    return 0
 
 
 def run_title(game, pad, evidence):
@@ -409,11 +468,7 @@ def run_title(game, pad, evidence):
         return 1
     if not judge(png, evidence / HEAT_FILE):
         return 1
-    final = game.log.read_text(errors="replace")
-    if found := CRASH_RE.search(final):
-        say(f"FAIL: the final log holds '{found.group(0)}'")
-        return 1
-    if game.proc.poll() is not None:
+    if not game.running_now():
         say(f"FAIL: the game ended before the check ended ({game.why_dead()})")
         return 1
     return 0
