@@ -188,12 +188,20 @@ def launcher(args):
     log = stage / "launcher.log"
 
     def note(text):
-        with log.open("a", encoding="utf-8") as out:
-            out.write(f"{text}\n")
+        try:
+            with log.open("a", encoding="utf-8") as out:
+                out.write(f"{text}\n")
+        except OSError:
+            pass
 
     put(stage / "launcher-pid.txt", str(os.getpid()))
     env = {**os.environ, **json.loads((stage / "launch-env.json").read_text(encoding="utf-8"))}
     exe = stage / args.exe
+    job = None
+    try:
+        job = make_kill_on_close_job()
+    except OSError as err:
+        note(f"job object create failed: {err}")
     proc = subprocess.Popen(
         [str(exe), "play"],
         cwd=stage,
@@ -201,36 +209,38 @@ def launcher(args):
         stdout=subprocess.DEVNULL,
         stderr=subprocess.STDOUT,
     )
-    put(stage / "pid.txt", str(proc.pid))
-    note(f"game PID {proc.pid}")
-    job = None
+    reason = "launcher error"
     try:
-        job = make_kill_on_close_job()
-        assign_to_job(job, proc.pid)
-        note("job object assign: ok")
-    except OSError as err:
-        note(f"job object assign failed: {err}")
-    reason = "game ended"
-    end = time.monotonic() + args.limit
-    while proc.poll() is None:
-        if (stage / "stop.txt").exists():
-            reason = "stop file"
-            break
-        if time.monotonic() > end:
-            reason = "time limit"
-            break
-        time.sleep(0.2)
-    if proc.poll() is None:
-        proc.kill()
-    try:
-        proc.wait(timeout=GONE_WAIT_SECONDS)
-    except subprocess.TimeoutExpired:
-        note("the game did not end after kill()")
-    note(f"exit: {reason}, status {proc.returncode}")
-    put(
-        stage / "exit.json",
-        json.dumps({"pid": proc.pid, "reason": reason, "returncode": proc.returncode}),
-    )
+        if job is not None:
+            try:
+                assign_to_job(job, proc.pid)
+                note("job object assign: ok")
+            except OSError as err:
+                note(f"job object assign failed: {err}")
+        put(stage / "pid.txt", str(proc.pid))
+        note(f"game PID {proc.pid}")
+        reason = "game ended"
+        end = time.monotonic() + args.limit
+        while proc.poll() is None:
+            if (stage / "stop.txt").exists():
+                reason = "stop file"
+                break
+            if time.monotonic() > end:
+                reason = "time limit"
+                break
+            time.sleep(0.2)
+    finally:
+        if proc.poll() is None:
+            proc.kill()
+        try:
+            proc.wait(timeout=GONE_WAIT_SECONDS)
+        except subprocess.TimeoutExpired:
+            note("the game did not end after kill()")
+        note(f"exit: {reason}, status {proc.returncode}")
+        put(
+            stage / "exit.json",
+            json.dumps({"pid": proc.pid, "reason": reason, "returncode": proc.returncode}),
+        )
     return 0
 
 
