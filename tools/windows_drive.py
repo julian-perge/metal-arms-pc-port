@@ -74,45 +74,23 @@ def put(path, text):
     tmp.replace(path)
 
 
-def process_path(pid):
-    """Returns the full path of the exe of a process, or None when it cannot be read."""
-    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-    kernel32.OpenProcess.restype = ctypes.c_void_p
-    kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
-    kernel32.QueryFullProcessImageNameW.argtypes = [
-        ctypes.c_void_p,
-        ctypes.c_uint32,
-        ctypes.c_wchar_p,
-        ctypes.POINTER(ctypes.c_uint32),
-    ]
-    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
-    handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
-    if not handle:
-        return None
-    try:
-        size = ctypes.c_uint32(32768)
-        buffer = ctypes.create_unicode_buffer(size.value)
-        if not kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)):
-            return None
-        return buffer.value
-    finally:
-        kernel32.CloseHandle(handle)
-
-
 class ProbeError(RuntimeError):
     pass
 
 
-TASKLIST_ROW_RE = re.compile(r'^"[^"]+","(\d+)"')
+JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
+JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS = 9
+PROCESS_SET_QUOTA_AND_TERMINATE = 0x0100 | 0x0001
+LAUNCH_LIMIT_SECONDS = 300
+START_WAIT_SECONDS = 90
+STOP_WAIT_SECONDS = 20
+GONE_WAIT_SECONDS = 10
 
 
-def exe_pids(exe):
-    """Returns the PIDs of the processes that run exactly this exe file, whatever their session.
-
-    Raises ProbeError when tasklist fails or prints something that is not a process list.
-    """
+def pid_alive(pid):
+    """Tests one PID with tasklist. Raises ProbeError when the lookup fails."""
     run = subprocess.run(
-        ["tasklist", "/FO", "CSV", "/NH", "/FI", f"IMAGENAME eq {exe.name}"],
+        ["tasklist", "/FO", "CSV", "/NH", "/FI", f"PID eq {pid}"],
         capture_output=True,
         text=True,
         check=False,
@@ -120,117 +98,278 @@ def exe_pids(exe):
     lines = [line.strip() for line in run.stdout.splitlines() if line.strip()]
     if run.returncode != 0 or not lines:
         raise ProbeError(f"tasklist failed (exit {run.returncode}): {run.stdout} {run.stderr}")
-    want = os.path.normcase(Path(exe).resolve())
-    found = set()
     for line in lines:
-        row = TASKLIST_ROW_RE.match(line)
-        if not row and not line.startswith("INFO: No tasks are running"):
+        if re.match(rf'^"[^"]+","{pid}"', line):
+            return True
+        if not line.startswith("INFO: No tasks are running"):
             raise ProbeError(f"tasklist printed an unreadable line: {line}")
-        if row:
-            path = process_path(int(row.group(1)))
-            if path and os.path.normcase(Path(path).resolve()) == want:
-                found.add(int(row.group(1)))
-    return found
+    return False
+
+
+def read_json(path):
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except OSError, ValueError:
+        return None
+
+
+def make_kill_on_close_job():
+    """Returns a job object handle whose close ends every process in it, or raises OSError."""
+
+    class BasicLimits(ctypes.Structure):
+        _fields_ = (
+            ("PerProcessUserTimeLimit", ctypes.c_int64),
+            ("PerJobUserTimeLimit", ctypes.c_int64),
+            ("LimitFlags", ctypes.c_uint32),
+            ("MinimumWorkingSetSize", ctypes.c_size_t),
+            ("MaximumWorkingSetSize", ctypes.c_size_t),
+            ("ActiveProcessLimit", ctypes.c_uint32),
+            ("Affinity", ctypes.c_size_t),
+            ("PriorityClass", ctypes.c_uint32),
+            ("SchedulingClass", ctypes.c_uint32),
+        )
+
+    class IoCounters(ctypes.Structure):
+        _fields_ = tuple((name, ctypes.c_uint64) for name in ("a", "b", "c", "d", "e", "f"))
+
+    class ExtendedLimits(ctypes.Structure):
+        _fields_ = (
+            ("BasicLimitInformation", BasicLimits),
+            ("IoInfo", IoCounters),
+            ("ProcessMemoryLimit", ctypes.c_size_t),
+            ("JobMemoryLimit", ctypes.c_size_t),
+            ("PeakProcessMemoryUsed", ctypes.c_size_t),
+            ("PeakJobMemoryUsed", ctypes.c_size_t),
+        )
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.CreateJobObjectW.restype = ctypes.c_void_p
+    kernel32.CreateJobObjectW.argtypes = [ctypes.c_void_p, ctypes.c_wchar_p]
+    kernel32.SetInformationJobObject.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_int,
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+    ]
+    job = kernel32.CreateJobObjectW(None, None)
+    if not job:
+        raise ctypes.WinError(ctypes.get_last_error())
+    limits = ExtendedLimits()
+    limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+    if not kernel32.SetInformationJobObject(
+        job,
+        JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS,
+        ctypes.byref(limits),
+        ctypes.sizeof(limits),
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+    return job
+
+
+def assign_to_job(job, pid):
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+    kernel32.AssignProcessToJobObject.argtypes = [ctypes.c_void_p, ctypes.c_void_p]
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    handle = kernel32.OpenProcess(PROCESS_SET_QUOTA_AND_TERMINATE, 0, pid)
+    if not handle:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if not kernel32.AssignProcessToJobObject(job, handle):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def launcher(args):
+    """Hidden mode: runs in the desktop session and owns the game process."""
+    stage = Path(args.stage)
+    log = stage / "launcher.log"
+
+    def note(text):
+        with log.open("a", encoding="utf-8") as out:
+            out.write(f"{text}\n")
+
+    put(stage / "launcher-pid.txt", str(os.getpid()))
+    env = {**os.environ, **json.loads((stage / "launch-env.json").read_text(encoding="utf-8"))}
+    exe = stage / args.exe
+    proc = subprocess.Popen(
+        [str(exe), "play"],
+        cwd=stage,
+        env=env,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.STDOUT,
+    )
+    put(stage / "pid.txt", str(proc.pid))
+    note(f"game PID {proc.pid}")
+    job = None
+    try:
+        job = make_kill_on_close_job()
+        assign_to_job(job, proc.pid)
+        note("job object assign: ok")
+    except OSError as err:
+        note(f"job object assign failed: {err}")
+    reason = "game ended"
+    end = time.monotonic() + args.limit
+    while proc.poll() is None:
+        if (stage / "stop.txt").exists():
+            reason = "stop file"
+            break
+        if time.monotonic() > end:
+            reason = "time limit"
+            break
+        time.sleep(0.2)
+    if proc.poll() is None:
+        proc.kill()
+    try:
+        proc.wait(timeout=GONE_WAIT_SECONDS)
+    except subprocess.TimeoutExpired:
+        note("the game did not end after kill()")
+    note(f"exit: {reason}, status {proc.returncode}")
+    put(
+        stage / "exit.json",
+        json.dumps({"pid": proc.pid, "reason": reason, "returncode": proc.returncode}),
+    )
+    return 0
 
 
 class DesktopTask:
     """Runs the game in the desktop session through a scheduled task, so it also works from ssh.
 
-    The game cannot create a Direct3D device in session 0, where ssh runs. The game process is
-    the one whose exe path is the copy in the stage folder, which only this run uses.
+    The game cannot create a Direct3D device in session 0, where ssh runs. The task starts this
+    script in launcher mode. The launcher starts the game, so the PID is exact, and it ends the game
+    through its own process handle. A job object ends the game if the launcher dies.
     """
 
     def __init__(self, binary, stage, env):
+        self.stage = stage
         self.exe = binary
-        self.name = f"ma-title-check-{os.getpid()}"
-        self.returncode = None
-        self.checked = 0.0
-        self.running = True
-        self.pids = set()
-        lines = ["@echo off", f'cd /d "{stage}"']
-        lines += [f'set "{k}={v}"' for k, v in env.items()]
-        lines.append(f'"{binary}" play >nul 2>&1')
-        script = stage / "start-game.cmd"
-        script.write_text("\r\n".join(lines) + "\r\n")
-        schtasks = ["schtasks.exe", "/TN", self.name]
-        created = subprocess.run(
-            [
-                *schtasks,
-                "/Create",
-                "/TR",
-                f'"{script}"',
-                "/IT",
-                "/SC",
-                "ONCE",
-                "/ST",
-                "23:59",
-                "/F",
-            ],
-            capture_output=True,
-            text=True,
-            check=False,
+        self.name = f"ma-title-check-{os.getpid()}-{int(time.time())}"
+        self.pid = None
+        self.exit = None
+        self.created = False
+        (stage / "launch-env.json").write_text(json.dumps(env), encoding="utf-8")
+        script = stage / "start-launcher.cmd"
+        script.write_text(
+            "@echo off\r\n"
+            f'"{shutil.which("uv.exe") or "uv"}" run --quiet --script "{Path(__file__).resolve()}" '
+            f'launch --stage "{stage}" --exe "{binary.name}" --limit {LAUNCH_LIMIT_SECONDS}\r\n',
+            encoding="utf-8",
         )
-        if created.returncode != 0:
-            raise SystemExit(f"FAIL: schtasks /Create failed: {created.stdout} {created.stderr}")
-        subprocess.run([*schtasks, "/Run"], capture_output=True, check=False)
-        end = time.monotonic() + 30
         try:
-            while time.monotonic() < end and not self.pids:
-                self.pids = exe_pids(self.exe)
-                if not self.pids:
+            created = subprocess.run(
+                [
+                    "schtasks.exe",
+                    "/TN",
+                    self.name,
+                    "/Create",
+                    "/TR",
+                    f'"{script}"',
+                    "/IT",
+                    "/SC",
+                    "ONCE",
+                    "/ST",
+                    "23:59",
+                    "/F",
+                ],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if created.returncode != 0:
+                raise SystemExit(
+                    f"FAIL: schtasks /Create failed: {created.stdout} {created.stderr}"
+                )
+            self.created = True
+            run = subprocess.run(
+                ["schtasks.exe", "/TN", self.name, "/Run"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if run.returncode != 0:
+                raise SystemExit(f"FAIL: schtasks /Run failed: {run.stdout} {run.stderr}")
+            end = time.monotonic() + START_WAIT_SECONDS
+            while self.pid is None and time.monotonic() < end:
+                try:
+                    self.pid = int((stage / "pid.txt").read_text(encoding="utf-8"))
+                except OSError, ValueError:
                     time.sleep(0.25)
-        except ProbeError as err:
+            if self.pid is None:
+                raise SystemExit(
+                    f"FAIL: no PID file after {START_WAIT_SECONDS} s, see {stage / 'launcher.log'}"
+                )
+        except BaseException:
             self.stop_quietly()
-            raise SystemExit(f"FAIL: {err}") from err
-        if len(self.pids) != 1:
-            found = sorted(self.pids)
-            self.stop_quietly()
-            raise SystemExit(f"FAIL: cannot identify one game process, PIDs {found} run {self.exe}")
-        (self.pid,) = self.pids
+            raise
+
+    @property
+    def returncode(self):
+        return self.exit and self.exit.get("returncode")
 
     def poll(self):
-        if self.running and time.monotonic() - self.checked >= 1.5:
-            self.checked = time.monotonic()
-            if self.pid not in exe_pids(self.exe):
-                self.running = False
-                self.returncode = "unknown (the game ended)"
-        return None if self.running else self.returncode
+        if self.exit is None:
+            self.exit = read_json(self.stage / "exit.json")
+        return None if self.exit is None else self.returncode
 
     def running_now(self):
-        return self.pid in exe_pids(self.exe)
+        return self.poll() is None and pid_alive(self.pid)
 
     def stop_quietly(self):
         try:
             left = self.stop()
-        except ProbeError:
-            left = {"unknown"}
+        except ProbeError as err:
+            left = {self.pid}
+            say(f"FAIL: cannot test whether the game stopped: {err}")
         if left:
             say(f"FAIL: the game process still runs after the stop, PID {sorted(left, key=str)}")
 
     def stop(self):
         """Stops the game and deletes the task. Returns the PIDs of the game that still run."""
         try:
-            for pid in self.pids:
-                subprocess.run(
-                    ["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, check=False
-                )
-            end = time.monotonic() + 15
-            left = exe_pids(self.exe)
-            while left and time.monotonic() < end:
-                for pid in left:
+            put(self.stage / "stop.txt", "stop")
+            end = time.monotonic() + STOP_WAIT_SECONDS
+            while self.poll() is None and time.monotonic() < end:
+                time.sleep(0.2)
+            if self.pid is None and self.exit:
+                self.pid = self.exit.get("pid")
+            if self.pid is None:
+                if self.created:
                     subprocess.run(
-                        ["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, check=False
+                        ["schtasks.exe", "/TN", self.name, "/End"], capture_output=True, check=False
                     )
-                time.sleep(0.5)
-                left = exe_pids(self.exe)
-            return left
+                return set()
+            try:
+                gone = self.wait_gone()
+            except ProbeError:
+                self.force_kill()
+                raise
+            if not gone:
+                self.force_kill()
+                gone = self.wait_gone()
+            return set() if gone else {self.pid}
         finally:
-            subprocess.run(
-                ["schtasks.exe", "/TN", self.name, "/Delete", "/F"],
-                capture_output=True,
-                check=False,
-            )
-            self.running = False
+            if self.created:
+                subprocess.run(
+                    ["schtasks.exe", "/TN", self.name, "/Delete", "/F"],
+                    capture_output=True,
+                    check=False,
+                )
+
+    def wait_gone(self):
+        end = time.monotonic() + GONE_WAIT_SECONDS
+        while pid_alive(self.pid):
+            if time.monotonic() > end:
+                return False
+            time.sleep(0.25)
+        return True
+
+    def force_kill(self):
+        subprocess.run(
+            ["taskkill", "/F", "/T", "/PID", str(self.pid)], capture_output=True, check=False
+        )
+        subprocess.run(["schtasks.exe", "/TN", self.name, "/End"], capture_output=True, check=False)
 
 
 def stop_process(proc):
@@ -362,9 +501,9 @@ def compare(frame, reference, heat):
         ),
         "shots-compare",
     )
-    launcher = ["uv", "run", "--quiet", "--script", tool] if os.name == "nt" else [tool]
+    runner = ["uv", "run", "--quiet", "--script", tool] if os.name == "nt" else [tool]
     cmd = [
-        *launcher,
+        *runner,
         "diff",
         "--json",
         "--crop",
@@ -495,6 +634,10 @@ def main():
     t.add_argument("--bin", required=True)
     t.add_argument("--stage", required=True)
     t.add_argument("--evidence", required=True)
+    launch = sub.add_parser("launch", help="hidden: start the game for the title mode")
+    launch.add_argument("--stage", required=True)
+    launch.add_argument("--exe", required=True)
+    launch.add_argument("--limit", type=int, default=LAUNCH_LIMIT_SECONDS)
     r = sub.add_parser("ratio", help="print differing_ratio for two frames")
     r.add_argument("frame_a")
     r.add_argument("frame_b")
@@ -504,6 +647,8 @@ def main():
         Path(args.evidence).mkdir(parents=True, exist_ok=True)
         Path(args.stage).parent.mkdir(parents=True, exist_ok=True)
         sys.exit(title(args))
+    if args.mode == "launch":
+        sys.exit(launcher(args))
     sys.exit(show_ratio(args))
 
 
