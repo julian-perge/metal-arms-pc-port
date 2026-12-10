@@ -17,10 +17,10 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import time
+from contextlib import ExitStack
 from pathlib import Path
 
 from PIL import Image
@@ -74,10 +74,6 @@ def put(path, text):
     tmp.replace(path)
 
 
-class ProbeError(RuntimeError):
-    pass
-
-
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS = 9
 PROCESS_SET_QUOTA_AND_TERMINATE = 0x0100 | 0x0001
@@ -88,7 +84,7 @@ GONE_WAIT_SECONDS = 10
 
 
 def pid_alive(pid):
-    """Tests one PID with tasklist. Raises ProbeError when the lookup fails."""
+    """Tests one PID with tasklist. Exits with a FAIL line when the lookup fails."""
     run = subprocess.run(
         ["tasklist", "/FO", "CSV", "/NH", "/FI", f"PID eq {pid}"],
         capture_output=True,
@@ -97,12 +93,14 @@ def pid_alive(pid):
     )
     lines = [line.strip() for line in run.stdout.splitlines() if line.strip()]
     if run.returncode != 0 or not lines:
-        raise ProbeError(f"tasklist failed (exit {run.returncode}): {run.stdout} {run.stderr}")
+        raise SystemExit(
+            f"FAIL: tasklist failed (exit {run.returncode}): {run.stdout} {run.stderr}"
+        )
     for line in lines:
         if re.match(rf'^"[^"]+","{pid}"', line):
             return True
         if not line.startswith("INFO: No tasks are running"):
-            raise ProbeError(f"tasklist printed an unreadable line: {line}")
+            raise SystemExit(f"FAIL: tasklist printed an unreadable line: {line}")
     return False
 
 
@@ -185,32 +183,35 @@ def assign_to_job(job, pid):
 def launcher(args):
     """Hidden mode: runs in the desktop session and owns the game process."""
     stage = Path(args.stage)
-    log = stage / "launcher.log"
 
     def note(text):
-        try:
-            with log.open("a", encoding="utf-8") as out:
-                out.write(f"{text}\n")
-        except OSError:
-            pass
+        with (stage / "launcher.log").open("a", encoding="utf-8") as out:
+            out.write(f"{text}\n")
 
     put(stage / "launcher-pid.txt", str(os.getpid()))
     env = {**os.environ, **json.loads((stage / "launch-env.json").read_text(encoding="utf-8"))}
-    exe = stage / args.exe
     job = None
     try:
         job = make_kill_on_close_job()
     except OSError as err:
         note(f"job object create failed: {err}")
-    proc = subprocess.Popen(
-        [str(exe), "play"],
-        cwd=stage,
-        env=env,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.STDOUT,
-    )
-    reason = "launcher error"
-    try:
+    outcome = {"reason": "launcher error"}
+    with ExitStack() as cleanup:
+        proc = subprocess.Popen(
+            [str(stage / args.exe), "play"],
+            cwd=stage,
+            env=env,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.STDOUT,
+        )
+        cleanup.callback(
+            lambda: put(
+                stage / "exit.json",
+                json.dumps({"pid": proc.pid, "returncode": proc.returncode, **outcome}),
+            )
+        )
+        cleanup.callback(lambda: proc.wait(timeout=GONE_WAIT_SECONDS))
+        cleanup.callback(proc.kill)
         if job is not None:
             try:
                 assign_to_job(job, proc.pid)
@@ -218,29 +219,16 @@ def launcher(args):
             except OSError as err:
                 note(f"job object assign failed: {err}")
         put(stage / "pid.txt", str(proc.pid))
-        note(f"game PID {proc.pid}")
-        reason = "game ended"
+        outcome["reason"] = "game ended"
         end = time.monotonic() + args.limit
         while proc.poll() is None:
             if (stage / "stop.txt").exists():
-                reason = "stop file"
+                outcome["reason"] = "stop file"
                 break
             if time.monotonic() > end:
-                reason = "time limit"
+                outcome["reason"] = "time limit"
                 break
             time.sleep(0.2)
-    finally:
-        if proc.poll() is None:
-            proc.kill()
-        try:
-            proc.wait(timeout=GONE_WAIT_SECONDS)
-        except subprocess.TimeoutExpired:
-            note("the game did not end after kill()")
-        note(f"exit: {reason}, status {proc.returncode}")
-        put(
-            stage / "exit.json",
-            json.dumps({"pid": proc.pid, "reason": reason, "returncode": proc.returncode}),
-        )
     return 0
 
 
@@ -250,69 +238,66 @@ class DesktopTask:
     The game cannot create a Direct3D device in session 0, where ssh runs. The task starts this
     script in launcher mode. The launcher starts the game, so the PID is exact, and it ends the game
     through its own process handle. A job object ends the game if the launcher dies.
+
+    Use it as a context manager. Leaving the block runs every cleanup step, whatever failed before.
     """
 
     def __init__(self, binary, stage, env):
         self.stage = stage
-        self.exe = binary
         self.name = f"ma-title-check-{os.getpid()}-{int(time.time())}"
         self.pid = None
         self.exit = None
-        self.created = False
+        self.cleanup = ExitStack()
         (stage / "launch-env.json").write_text(json.dumps(env), encoding="utf-8")
-        script = stage / "start-launcher.cmd"
-        script.write_text(
+        self.script = stage / "start-launcher.cmd"
+        self.script.write_text(
             "@echo off\r\n"
             f'"{shutil.which("uv.exe") or "uv"}" run --quiet --script "{Path(__file__).resolve()}" '
             f'launch --stage "{stage}" --exe "{binary.name}" --limit {LAUNCH_LIMIT_SECONDS}\r\n',
             encoding="utf-8",
         )
-        try:
-            created = subprocess.run(
-                [
-                    "schtasks.exe",
-                    "/TN",
-                    self.name,
-                    "/Create",
-                    "/TR",
-                    f'"{script}"',
-                    "/IT",
-                    "/SC",
-                    "ONCE",
-                    "/ST",
-                    "23:59",
-                    "/F",
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
+
+    def __enter__(self):
+        for step in (
+            self.delete_task,
+            self.verify_gone,
+            self.end_task,
+            self.kill_game,
+            self.ask_launcher_to_stop,
+        ):
+            self.cleanup.callback(step)
+        return self
+
+    def __exit__(self, *error):
+        return self.cleanup.__exit__(*error)
+
+    def schtasks(self, *action):
+        return subprocess.run(
+            ["schtasks.exe", "/TN", self.name, *action],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def start(self):
+        created = self.schtasks(
+            "/Create", "/TR", f'"{self.script}"', "/IT", "/SC", "ONCE", "/ST", "23:59", "/F"
+        )
+        if created.returncode != 0:
+            raise SystemExit(f"FAIL: schtasks /Create failed: {created.stdout} {created.stderr}")
+        run = self.schtasks("/Run")
+        if run.returncode != 0:
+            raise SystemExit(f"FAIL: schtasks /Run failed: {run.stdout} {run.stderr}")
+        end = time.monotonic() + START_WAIT_SECONDS
+        while self.pid is None and time.monotonic() < end:
+            try:
+                self.pid = int((self.stage / "pid.txt").read_text(encoding="utf-8"))
+            except OSError, ValueError:
+                time.sleep(0.25)
+        if self.pid is None:
+            raise SystemExit(
+                f"FAIL: no PID file after {START_WAIT_SECONDS} s, see {self.stage / 'launcher.log'}"
             )
-            if created.returncode != 0:
-                raise SystemExit(
-                    f"FAIL: schtasks /Create failed: {created.stdout} {created.stderr}"
-                )
-            self.created = True
-            run = subprocess.run(
-                ["schtasks.exe", "/TN", self.name, "/Run"],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if run.returncode != 0:
-                raise SystemExit(f"FAIL: schtasks /Run failed: {run.stdout} {run.stderr}")
-            end = time.monotonic() + START_WAIT_SECONDS
-            while self.pid is None and time.monotonic() < end:
-                try:
-                    self.pid = int((stage / "pid.txt").read_text(encoding="utf-8"))
-                except OSError, ValueError:
-                    time.sleep(0.25)
-            if self.pid is None:
-                raise SystemExit(
-                    f"FAIL: no PID file after {START_WAIT_SECONDS} s, see {stage / 'launcher.log'}"
-                )
-        except BaseException:
-            self.stop_quietly()
-            raise
 
     @property
     def returncode(self):
@@ -326,74 +311,35 @@ class DesktopTask:
     def running_now(self):
         return self.poll() is None and pid_alive(self.pid)
 
-    def stop_quietly(self):
-        try:
-            left = self.stop()
-        except ProbeError as err:
-            left = {self.pid}
-            say(f"FAIL: cannot test whether the game stopped: {err}")
-        if left:
-            say(f"FAIL: the game process still runs after the stop, PID {sorted(left, key=str)}")
+    def known_pid(self):
+        self.poll()
+        return self.pid or (self.exit or {}).get("pid")
 
-    def stop(self):
-        """Stops the game and deletes the task. Returns the PIDs of the game that still run."""
-        try:
-            put(self.stage / "stop.txt", "stop")
-            end = time.monotonic() + STOP_WAIT_SECONDS
-            while self.poll() is None and time.monotonic() < end:
-                time.sleep(0.2)
-            if self.pid is None and self.exit:
-                self.pid = self.exit.get("pid")
-            if self.pid is None:
-                if self.created:
-                    subprocess.run(
-                        ["schtasks.exe", "/TN", self.name, "/End"], capture_output=True, check=False
-                    )
-                return set()
-            try:
-                gone = self.wait_gone()
-            except ProbeError:
-                self.force_kill()
-                raise
-            if not gone:
-                self.force_kill()
-                gone = self.wait_gone()
-            return set() if gone else {self.pid}
-        finally:
-            if self.created:
-                subprocess.run(
-                    ["schtasks.exe", "/TN", self.name, "/Delete", "/F"],
-                    capture_output=True,
-                    check=False,
-                )
+    def ask_launcher_to_stop(self):
+        put(self.stage / "stop.txt", "stop")
+        end = time.monotonic() + STOP_WAIT_SECONDS
+        while self.poll() is None and time.monotonic() < end:
+            time.sleep(0.2)
 
-    def wait_gone(self):
+    def kill_game(self):
+        if pid := self.known_pid():
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, check=False
+            )
+
+    def end_task(self):
+        self.schtasks("/End")
+
+    def verify_gone(self):
+        pid = self.known_pid()
         end = time.monotonic() + GONE_WAIT_SECONDS
-        while pid_alive(self.pid):
+        while pid and pid_alive(pid):
             if time.monotonic() > end:
-                return False
+                raise SystemExit(f"FAIL: the game process still runs after the stop, PID {pid}")
             time.sleep(0.25)
-        return True
 
-    def force_kill(self):
-        subprocess.run(
-            ["taskkill", "/F", "/T", "/PID", str(self.pid)], capture_output=True, check=False
-        )
-        subprocess.run(["schtasks.exe", "/TN", self.name, "/End"], capture_output=True, check=False)
-
-
-def stop_process(proc):
-    """Stops the game. Returns the PIDs that still run."""
-    if isinstance(proc, DesktopTask):
-        return proc.stop()
-    if proc.poll() is None:
-        proc.send_signal(signal.SIGTERM)
-        try:
-            proc.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            proc.kill()
-            proc.wait(timeout=10)
-    return set() if proc.poll() is not None else {proc.pid}
+    def delete_task(self):
+        self.schtasks("/Delete", "/F")
 
 
 class Game:
@@ -427,28 +373,14 @@ class Game:
             MA_CUTSCENE_SKIP="1",
         )
         full.update(env)
-        if os.name == "nt":
-            self.proc = DesktopTask(
-                self.stage / binary.name,
-                self.stage,
-                {k: v for k, v in full.items() if k.startswith("MA_")},
-            )
-        else:
-            self.proc = subprocess.Popen(
-                [str(self.stage / binary.name), "play"],
-                cwd=self.stage,
-                env=full,
-                stdout=subprocess.DEVNULL,
-                stderr=subprocess.STDOUT,
-            )
-
-    def close(self):
-        return stop_process(self.proc)
+        self.proc = DesktopTask(
+            self.stage / binary.name,
+            self.stage,
+            {k: v for k, v in full.items() if k.startswith("MA_")},
+        )
 
     def running_now(self):
-        if isinstance(self.proc, DesktopTask):
-            return self.proc.running_now()
-        return self.proc.poll() is None
+        return self.proc.running_now()
 
     def text(self):
         text = self.log.read_text(errors="replace")
@@ -561,26 +493,13 @@ def title(args):
         return 1
     pad = ScriptPad(Path(args.stage).resolve().parent / "title-windows-pad.txt")
     game = Game(args.bin, args.stage, {"MA_PAD_SCRIPT": str(pad.path)})
-    result = 1
-    try:
+    with game.proc:
         result = run_title(game, pad, evidence)
-    except ProbeError as err:
-        say(f"FAIL: {err}")
-    finally:
-        result = max(result, finish(game, evidence))
-    return result
+    return max(result, scan_log(game, evidence))
 
 
-def finish(game, evidence):
-    """Stops the game, checks that it is gone, saves the log and scans the saved log for a crash."""
-    try:
-        left = game.close()
-    except ProbeError as err:
-        say(f"FAIL: cannot test whether the game stopped: {err}")
-        return 1
-    if left:
-        say(f"FAIL: the game process still runs after the stop, PID {sorted(left)}")
-        return 1
+def scan_log(game, evidence):
+    """Saves the log of the stopped game and scans the saved log for a crash line."""
     saved = game.log
     if evidence.exists():
         saved = evidence / LOG_FILE
@@ -592,6 +511,7 @@ def finish(game, evidence):
 
 
 def run_title(game, pad, evidence):
+    game.proc.start()
     if not game.wait(
         lambda: SCREEN_RE.search(game.text()),
         WAIT_TITLE_SECONDS,
