@@ -12,6 +12,7 @@ ratio  Prints differing_ratio for two frames, with the crop box and threshold of
 """
 
 import argparse
+import ctypes
 import json
 import os
 import re
@@ -58,6 +59,7 @@ SCRUBBED = (
     "MA_LOG",
     "MA_PORT_MOD_ROOT",
 )
+PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
 ROOT = Path(__file__).resolve().parent.parent
 REFERENCE = ROOT / "tools" / "reference" / "title-windows.png"
 
@@ -72,34 +74,67 @@ def put(path, text):
     tmp.replace(path)
 
 
-def exe_pids(image):
+def process_path(pid):
+    """Returns the full path of the exe of a process, or None when it cannot be read."""
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
+    kernel32.QueryFullProcessImageNameW.argtypes = [
+        ctypes.c_void_p,
+        ctypes.c_uint32,
+        ctypes.c_wchar_p,
+        ctypes.POINTER(ctypes.c_uint32),
+    ]
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid)
+    if not handle:
+        return None
+    try:
+        size = ctypes.c_uint32(32768)
+        buffer = ctypes.create_unicode_buffer(size.value)
+        if not kernel32.QueryFullProcessImageNameW(handle, 0, buffer, ctypes.byref(size)):
+            return None
+        return buffer.value
+    finally:
+        kernel32.CloseHandle(handle)
+
+
+def exe_pids(exe):
+    """Returns the PIDs of the processes that run exactly this exe file, whatever their session."""
     run = subprocess.run(
-        ["tasklist", "/FO", "CSV", "/NH", "/FI", f"IMAGENAME eq {image}"],
+        ["tasklist", "/FO", "CSV", "/NH", "/FI", f"IMAGENAME eq {exe.name}"],
         capture_output=True,
         text=True,
         check=False,
     )
-    return {int(m.group(1)) for m in re.finditer(r'^"[^"]+","(\d+)"', run.stdout, re.MULTILINE)}
+    want = os.path.normcase(Path(exe).resolve())
+    found = set()
+    for m in re.finditer(r'^"[^"]+","(\d+)"', run.stdout, re.MULTILINE):
+        path = process_path(int(m.group(1)))
+        if path and os.path.normcase(Path(path).resolve()) == want:
+            found.add(int(m.group(1)))
+    return found
 
 
 class DesktopTask:
     """Runs the game in the desktop session through a scheduled task, so it also works from ssh.
 
-    The game cannot create a Direct3D device in session 0, where ssh runs.
+    The game cannot create a Direct3D device in session 0, where ssh runs. The game process is
+    the one whose exe path is the copy in the stage folder, which only this run uses.
     """
 
     def __init__(self, binary, stage, env):
-        self.image = binary.name
+        self.exe = binary
         self.name = f"ma-title-check-{os.getpid()}"
         self.returncode = None
         self.checked = 0.0
         self.running = True
+        self.pids = set()
         lines = ["@echo off", f'cd /d "{stage}"']
         lines += [f'set "{k}={v}"' for k, v in env.items()]
-        lines.append(f'"{stage / binary.name}" play >nul 2>&1')
+        lines.append(f'"{binary}" play >nul 2>&1')
         script = stage / "start-game.cmd"
         script.write_text("\r\n".join(lines) + "\r\n")
-        before = exe_pids(self.image)
         schtasks = ["schtasks.exe", "/TN", self.name]
         created = subprocess.run(
             [
@@ -121,48 +156,55 @@ class DesktopTask:
         if created.returncode != 0:
             raise SystemExit(f"FAIL: schtasks /Create failed: {created.stdout} {created.stderr}")
         subprocess.run([*schtasks, "/Run"], capture_output=True, check=False)
-        self.pid = None
         end = time.monotonic() + 30
-        while time.monotonic() < end and self.pid is None:
-            new = exe_pids(self.image) - before
-            if new:
-                self.pid = min(new)
-            else:
+        while time.monotonic() < end and not self.pids:
+            self.pids = exe_pids(self.exe)
+            if not self.pids:
                 time.sleep(0.25)
-        if self.pid is None:
+        if len(self.pids) != 1:
+            found = sorted(self.pids)
             self.stop()
-            raise SystemExit("FAIL: the scheduled task did not start the game within 30 s")
+            raise SystemExit(f"FAIL: cannot identify one game process, PIDs {found} run {self.exe}")
+        (self.pid,) = self.pids
 
     def poll(self):
         if self.running and time.monotonic() - self.checked >= 1.5:
             self.checked = time.monotonic()
-            if self.pid not in exe_pids(self.image):
+            if self.pid not in exe_pids(self.exe):
                 self.running = False
                 self.returncode = "unknown (the game ended)"
         return None if self.running else self.returncode
 
     def stop(self):
-        if self.pid is not None and self.pid in exe_pids(self.image):
-            subprocess.run(
-                ["taskkill", "/F", "/T", "/PID", str(self.pid)], capture_output=True, check=False
-            )
+        """Stops the game and deletes the task. Returns False when the game still runs."""
+        end = time.monotonic() + 15
+        left = exe_pids(self.exe)
+        while left and time.monotonic() < end:
+            for pid in left:
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, check=False
+                )
+            time.sleep(0.5)
+            left = exe_pids(self.exe)
         subprocess.run(
             ["schtasks.exe", "/TN", self.name, "/Delete", "/F"], capture_output=True, check=False
         )
         self.running = False
+        return not left
 
 
 def stop_process(proc):
+    """Stops the game. Returns False when it still runs."""
     if isinstance(proc, DesktopTask):
-        proc.stop()
-        return
-    if proc.poll() is not None:
-        return
-    proc.send_signal(signal.SIGTERM)
-    try:
-        proc.wait(timeout=10)
-    except subprocess.TimeoutExpired:
-        proc.kill()
+        return proc.stop()
+    if proc.poll() is None:
+        proc.send_signal(signal.SIGTERM)
+        try:
+            proc.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.wait(timeout=10)
+    return proc.poll() is not None
 
 
 class Game:
@@ -212,7 +254,7 @@ class Game:
             )
 
     def close(self):
-        stop_process(self.proc)
+        return stop_process(self.proc)
 
     def text(self):
         text = self.log.read_text(errors="replace")
@@ -325,39 +367,56 @@ def title(args):
         return 1
     pad = ScriptPad(Path(args.stage).resolve().parent / "title-windows-pad.txt")
     game = Game(args.bin, args.stage, {"MA_PAD_SCRIPT": str(pad.path)})
+    result = 1
     try:
-        if not game.wait(
-            lambda: SCREEN_RE.search(game.text()),
-            WAIT_TITLE_SECONDS,
-            lambda: pad.press("START"),
-            every=PRESS_EVERY_SECONDS,
-        ):
-            why = game.why_dead() if not game.alive() else "timeout"
-            say(f"FAIL: the title screen did not appear ({why})")
-            return 1
-        mark = SCREEN_RE.search(game.text())
-        say(f"PASS: the game's log reports: {mark.group(0)}")
-        time.sleep(SETTLE_SECONDS)
-        shots = game.wait(
-            lambda: [c for c in game.captures(mark.end()) if c[1] >= TITLE_MIN_DRAWS][1:],
-            CAPTURE_WAIT_SECONDS,
-        )
-        if not shots:
-            say("FAIL: no frame with draw calls was captured on the title screen")
-            return 1
-        frame, draws, _, path = shots[-1]
-        say(f"PASS: frame {frame} has {draws} draw calls")
-        png = evidence / FRAME_FILE
-        try:
-            Image.open(path).convert("RGB").save(png)
-        except OSError as err:
-            say(f"FAIL: frame {path} cannot be read: {err}")
-            return 1
-        return 0 if judge(png, evidence / HEAT_FILE) else 1
+        result = run_title(game, pad, evidence)
     finally:
-        game.close()
+        if not game.close():
+            say("FAIL: the game process still runs after the stop")
+            result = 1
         if evidence.exists():
             shutil.copy2(game.log, evidence / LOG_FILE)
+    return result
+
+
+def run_title(game, pad, evidence):
+    if not game.wait(
+        lambda: SCREEN_RE.search(game.text()),
+        WAIT_TITLE_SECONDS,
+        lambda: pad.press("START"),
+        every=PRESS_EVERY_SECONDS,
+    ):
+        why = game.why_dead() if not game.alive() else "timeout"
+        say(f"FAIL: the title screen did not appear ({why})")
+        return 1
+    mark = SCREEN_RE.search(game.text())
+    say(f"PASS: the game's log reports: {mark.group(0)}")
+    time.sleep(SETTLE_SECONDS)
+    shots = game.wait(
+        lambda: [c for c in game.captures(mark.end()) if c[1] >= TITLE_MIN_DRAWS][1:],
+        CAPTURE_WAIT_SECONDS,
+    )
+    if not shots:
+        say("FAIL: no frame with draw calls was captured on the title screen")
+        return 1
+    frame, draws, _, path = shots[-1]
+    say(f"PASS: frame {frame} has {draws} draw calls")
+    png = evidence / FRAME_FILE
+    try:
+        Image.open(path).convert("RGB").save(png)
+    except OSError as err:
+        say(f"FAIL: frame {path} cannot be read: {err}")
+        return 1
+    if not judge(png, evidence / HEAT_FILE):
+        return 1
+    final = game.log.read_text(errors="replace")
+    if found := CRASH_RE.search(final):
+        say(f"FAIL: the final log holds '{found.group(0)}'")
+        return 1
+    if game.proc.poll() is not None:
+        say(f"FAIL: the game ended before the check ended ({game.why_dead()})")
+        return 1
+    return 0
 
 
 def show_ratio(args):
