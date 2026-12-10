@@ -210,6 +210,10 @@ class DesktopTask:
     def stop(self):
         """Stops the game and deletes the task. Returns the PIDs of the game that still run."""
         try:
+            for pid in self.pids:
+                subprocess.run(
+                    ["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, check=False
+                )
             end = time.monotonic() + 15
             left = exe_pids(self.exe)
             while left and time.monotonic() < end:
