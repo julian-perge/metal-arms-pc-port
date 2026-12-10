@@ -4,7 +4,12 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 
 EXE="build/check-windows/ma_win.exe"
-MST="assets/mettlearms_xb.mst"
+MST=""
+dir="$PWD"
+while [ "$dir" != "/" ] && [ -n "$dir" ]; do
+  if [ -f "$dir/assets/mettlearms_xb.mst" ]; then MST="$dir/assets/mettlearms_xb.mst"; break; fi
+  dir="$(dirname "$dir")"
+done
 EVIDENCE="${MA_EVIDENCE_DIR:-build/evidence}"
 
 fail() { echo "FAIL: $*"; exit 1; }
@@ -12,7 +17,7 @@ pass() { echo "PASS: $*"; }
 
 [ -f "$EXE" ] || fail "no built exe at $EXE (run tools/check_windows_build.sh first)"
 pass "$EXE is present"
-[ -f "$MST" ] || fail "$MST is missing (extract your own disc into assets/)"
+[ -n "$MST" ] || fail "assets/mettlearms_xb.mst is missing in this folder and in each parent folder (extract your own disc into assets/)"
 pass "$MST is present"
 python3 tools/check_mst.py "$MST" || fail "the engine would not accept $MST"
 command -v uv >/dev/null 2>&1 || fail "uv is not installed (tools/windows_drive.py runs through uv)"

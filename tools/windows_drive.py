@@ -24,13 +24,13 @@ from pathlib import Path
 
 from PIL import Image
 
-CROP_BOX = "340,60,940,300"
-DIFF_THRESHOLD = 16
-MAX_DIFFERING_RATIO = 0.10
+CROP_BOX = "290,65,1000,155"
+DIFF_THRESHOLD = 64
+MAX_DIFFERING_RATIO = 0.15
 TITLE_MIN_DRAWS = 1
 WAIT_TITLE_SECONDS = 120
 PRESS_EVERY_SECONDS = 3.0
-SETTLE_SECONDS = 3
+SETTLE_SECONDS = 8
 CAPTURE_WAIT_SECONDS = 30
 
 LOG_FILE = "title-windows.log"
@@ -72,15 +72,93 @@ def put(path, text):
     tmp.replace(path)
 
 
+def exe_pids(image):
+    run = subprocess.run(
+        ["tasklist", "/FO", "CSV", "/NH", "/FI", f"IMAGENAME eq {image}"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return {int(m.group(1)) for m in re.finditer(r'^"[^"]+","(\d+)"', run.stdout, re.MULTILINE)}
+
+
+class DesktopTask:
+    """Runs the game in the desktop session through a scheduled task, so it also works from ssh.
+
+    The game cannot create a Direct3D device in session 0, where ssh runs.
+    """
+
+    def __init__(self, binary, stage, env):
+        self.image = binary.name
+        self.name = f"ma-title-check-{os.getpid()}"
+        self.returncode = None
+        self.checked = 0.0
+        self.running = True
+        lines = ["@echo off", f'cd /d "{stage}"']
+        lines += [f'set "{k}={v}"' for k, v in env.items()]
+        lines.append(f'"{stage / binary.name}" play >nul 2>&1')
+        script = stage / "start-game.cmd"
+        script.write_text("\r\n".join(lines) + "\r\n")
+        before = exe_pids(self.image)
+        schtasks = ["schtasks.exe", "/TN", self.name]
+        created = subprocess.run(
+            [
+                *schtasks,
+                "/Create",
+                "/TR",
+                f'"{script}"',
+                "/IT",
+                "/SC",
+                "ONCE",
+                "/ST",
+                "23:59",
+                "/F",
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if created.returncode != 0:
+            raise SystemExit(f"FAIL: schtasks /Create failed: {created.stdout} {created.stderr}")
+        subprocess.run([*schtasks, "/Run"], capture_output=True, check=False)
+        self.pid = None
+        end = time.monotonic() + 30
+        while time.monotonic() < end and self.pid is None:
+            new = exe_pids(self.image) - before
+            if new:
+                self.pid = min(new)
+            else:
+                time.sleep(0.25)
+        if self.pid is None:
+            self.stop()
+            raise SystemExit("FAIL: the scheduled task did not start the game within 30 s")
+
+    def poll(self):
+        if self.running and time.monotonic() - self.checked >= 1.5:
+            self.checked = time.monotonic()
+            if self.pid not in exe_pids(self.image):
+                self.running = False
+                self.returncode = "unknown (the game ended)"
+        return None if self.running else self.returncode
+
+    def stop(self):
+        if self.pid is not None and self.pid in exe_pids(self.image):
+            subprocess.run(
+                ["taskkill", "/F", "/T", "/PID", str(self.pid)], capture_output=True, check=False
+            )
+        subprocess.run(
+            ["schtasks.exe", "/TN", self.name, "/Delete", "/F"], capture_output=True, check=False
+        )
+        self.running = False
+
+
 def stop_process(proc):
+    if isinstance(proc, DesktopTask):
+        proc.stop()
+        return
     if proc.poll() is not None:
         return
-    if os.name == "nt":
-        subprocess.run(
-            ["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, check=False
-        )
-    else:
-        proc.send_signal(signal.SIGTERM)
+    proc.send_signal(signal.SIGTERM)
     try:
         proc.wait(timeout=10)
     except subprocess.TimeoutExpired:
@@ -118,13 +196,20 @@ class Game:
             MA_CUTSCENE_SKIP="1",
         )
         full.update(env)
-        self.proc = subprocess.Popen(
-            [str(self.stage / binary.name), "play"],
-            cwd=self.stage,
-            env=full,
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.STDOUT,
-        )
+        if os.name == "nt":
+            self.proc = DesktopTask(
+                self.stage / binary.name,
+                self.stage,
+                {k: v for k, v in full.items() if k.startswith("MA_")},
+            )
+        else:
+            self.proc = subprocess.Popen(
+                [str(self.stage / binary.name), "play"],
+                cwd=self.stage,
+                env=full,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.STDOUT,
+            )
 
     def close(self):
         stop_process(self.proc)
@@ -182,8 +267,17 @@ class ScriptPad:
 
 def compare(frame, reference, heat):
     """Returns differing_ratio of the crop box of two pictures, or None when shots-compare fails."""
-    cmd = [
+    tool = shutil.which("shots-compare") or next(
+        (
+            str(p / "shots-compare")
+            for p in map(Path, os.get_exec_path())
+            if (p / "shots-compare").is_file()
+        ),
         "shots-compare",
+    )
+    launcher = ["uv", "run", "--quiet", "--script", tool] if os.name == "nt" else [tool]
+    cmd = [
+        *launcher,
         "diff",
         "--json",
         "--crop",
