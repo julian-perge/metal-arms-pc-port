@@ -250,6 +250,15 @@ back buffer cannot be read.
 mingw-w64. It proves that the Windows build still compiles and links. It does
 not run the exe.
 
+`tools/check_windows_title.sh` runs in MSYS2 bash on the Windows PC, after the
+build script. It starts `build/check-windows/ma_win.exe` in the `play` launch
+mode, waits for the title screen or the main menu, and saves one frame and the
+game log to `build/evidence/title-windows.png` and `title-windows.log`. It then
+runs `shots-compare diff` on the box of the logo against
+`tools/reference/title-windows.png`, and passes when `differing_ratio` is at or
+below the limit in `tools/windows_drive.py`. It needs `uv` and `shots-compare`
+on PATH.
+
 ## Configuration (`user-data/ma_win.ini`)
 
 | Section | Key | Default | Meaning |
