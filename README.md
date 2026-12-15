@@ -179,6 +179,7 @@ structures hold 4-byte pointer fields (`FPTR32` in `Lib/Fang2/fang.h`).
 Build:
 
 ```
+git submodule update --init
 brew install cmake ninja meson glslang sdl3 vulkan-headers vulkan-loader molten-vk
 ./build.sh
 ```
@@ -259,6 +260,17 @@ runs `shots-compare diff` on the box of the logo against
 below the limit in `tools/windows_drive.py`. It needs `uv` and `shots-compare`
 on PATH.
 
+`MA_BRIDGE=1` starts the bridge on macOS and Windows. It is off without the switch.
+`third_party/XboxXBERecomp/tools/xbe-drive.py` can then read the status and the log
+of the running game and hold buttons:
+
+```
+uv run third_party/XboxXBERecomp/tools/xbe-drive.py press start --frames 600 --until value:main_menu==1
+```
+
+The game has no guest memory, so a condition must use one of these named values:
+`frame`, `level`, `title_screen`, `main_menu`, `player_x`, `player_y` and `player_z`.
+
 ## Configuration (`user-data/ma_win.ini`)
 
 | Section | Key | Default | Meaning |
@@ -325,6 +337,7 @@ granularity, so a 64-bit build would corrupt struct layouts silently. The
 macOS arm64 build is the one exception (see "Run it on macOS").
 
 ```
+git submodule update --init
 cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-mingw-i686.cmake
 cmake --build build -j8
 ```
@@ -364,6 +377,7 @@ Ref           reference material from the original drop
 TidBits       bits and pieces from the original drop
 cmake         toolchain + build scripts (mingw-w64 i686)
 compat        compatibility shims added by the port
+third_party   the XboxXBERecomp submodule: bridge core and xbe-drive
 ```
 
 ## Port notes
