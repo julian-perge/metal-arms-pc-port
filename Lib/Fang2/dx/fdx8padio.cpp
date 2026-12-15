@@ -305,6 +305,7 @@ static BOOL _bChargeModifierLatch = FALSE;
 // so the sampling thread only ever reads it. Buttons only -- sticks and the
 // d-pad keep their fixed keys.
 static u32 _auSynthKeyVK[ FPADIO_MAX_INPUTS ];
+void (*FPadio_pfnOverlaySample)( FPadio_Sample_t *poSample );
 
 void fpadio_SetSynthKeyOverrides( const u32 *pauVKPerInput )
 {
@@ -1822,6 +1823,9 @@ DWORD WINAPI _fpadio_SamplingThread( LPVOID pParam ) {
 			_VirtualPadSample( &( _papaoCurrentSamples[ 0 ][ _uValidSamples ] ), &oTempSynth );
 		}
 		_ScriptPadWork( &( _papaoCurrentSamples[ 0 ][ _uValidSamples ] ) );
+		if( FPadio_pfnOverlaySample ) {
+			FPadio_pfnOverlaySample( &( _papaoCurrentSamples[ 0 ][ _uValidSamples ] ) );
+		}
 
 		if( _uValidSamples < ( _uSamplesPerBuffer - 1 ) ) {
 			++_uValidSamples;

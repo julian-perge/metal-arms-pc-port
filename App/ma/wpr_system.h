@@ -30,6 +30,7 @@
 #define WPR_SYSTEM_ALLOW_AUTO_CENTER_CHANGES			FALSE
 
 extern BOOL wpr_system_InitSystem( void );
+extern s32 wpr_system_nDrawnMode;
 extern void wpr_system_UninitSystem( void );
 extern BOOL wpr_system_AreWrappersReadyToUse( void );
 
