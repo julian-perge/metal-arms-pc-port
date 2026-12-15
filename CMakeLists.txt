@@ -284,6 +284,9 @@ else()
     App/ma/win/xiso_extract.cpp
   )
 endif()
+add_subdirectory(third_party/bridge)
+target_link_libraries(${MA_EXE} PRIVATE recomp_bridge)
+
 target_include_directories(${MA_EXE} PRIVATE
   App/ma
   App/ma/win
