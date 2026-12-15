@@ -192,6 +192,7 @@ extern BOOL fpadio_IsInstalled( void );
 // 0 keeps the keyboard synth's default binding. Buttons only -- sticks and
 // the d-pad are fixed. Call before the game loop starts.
 extern void fpadio_SetSynthKeyOverrides( const u32 *pauVKPerInput );
+extern void (*FPadio_pfnOverlaySample)( FPadio_Sample_t *poSample );
 
 // [RUMBLE] (INPUT_MODERNIZATION phase 4, decision D6): unit vibration on the
 // two motors (coarse = low/left, fine = high/right). Declared for every

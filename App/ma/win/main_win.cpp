@@ -30,6 +30,7 @@
 #include "faudio.h"
 #include "fpadio.h"		// fpadio_SetSynthKeyOverrides, FPADIO_INPUT_*
 #include "Settings.h"
+#include "ma_bridge.h"
 #if !defined(__APPLE__)
 #include "xiso_extract.h"
 #endif
@@ -110,6 +111,7 @@ static void _TraceV( const char *pszFormat, va_list Args )
 	vsnprintf( szBuf, sizeof(szBuf), pszFormat, Args );
 	printf( "%s", szBuf );
 	fflush( stdout );
+	ma_bridge_Log( szBuf );
 	if ( _pLogFile ) { fputs( szBuf, _pLogFile ); fflush( _pLogFile ); }
 }
 
@@ -123,6 +125,7 @@ static void _Trace( const char *pszFormat, ... )
 
 	printf( "%s", szBuf );
 	fflush( stdout );
+	ma_bridge_Log( szBuf );
 	if ( _pLogFile ) {
 		fputs( szBuf, _pLogFile );
 		fflush( _pLogFile );
@@ -229,6 +232,7 @@ static void _FangPrintf( const char *pszFormat, FANG_VA_LIST Args )
 		return;
 	}
 
+	ma_bridge_Log( szBuf );
 	if( _pLogFile ) {
 		fputs( szBuf, _pLogFile );
 		fflush( _pLogFile );
@@ -1793,6 +1797,13 @@ int WINAPI WinMain( HINSTANCE hInstance, HINSTANCE hPrevInstance,
 	// After _LoadConfig: gated on the Debug/LogFile flag. Also emits the first
 	// trace lines, so the crash handler must already be installed above.
 	_OpenLog();
+	{
+		char szLog[MAX_PATH] = "";
+		if( _pLogFile ) {
+			_LogFileBuildPath( szLog, MAX_PATH );
+		}
+		ma_bridge_Start( szLog );
+	}
 
 	if( bAutoRun && _szMasterFile[0] != '\0' ) {
 		if( !_RunGame() ) {

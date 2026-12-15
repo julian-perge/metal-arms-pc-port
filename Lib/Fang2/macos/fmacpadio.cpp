@@ -76,6 +76,8 @@ static LONG _nWheelPulseSecondaryUntil = 0;
 static BOOL _bChargeModifierLatch = FALSE;
 static u32 _auSynthKeyVK[ FPADIO_MAX_INPUTS ];
 
+void (*FPadio_pfnOverlaySample)( FPadio_Sample_t *poSample );
+
 // Check hook MA_PAD_SCRIPT.
 static cchar *_pszScriptPath;
 static s32 _nScriptSeq;
@@ -960,6 +962,9 @@ void fpadio_GetSamples( u32 *puValidSamples, FPadio_Sample_t ***ppapaoSamples )
 
 	_MergeKeyboardInto( &( _papaoCurrentSamples[ 0 ][ 0 ] ), &oTempSynth );
 	_ScriptPadWork( &( _papaoCurrentSamples[ 0 ][ 0 ] ) );
+	if( FPadio_pfnOverlaySample ) {
+		FPadio_pfnOverlaySample( &( _papaoCurrentSamples[ 0 ][ 0 ] ) );
+	}
 
 	*puValidSamples = _SAMPLES_PER_BUFFER;
 	*ppapaoSamples = _papaoCurrentSamples;
