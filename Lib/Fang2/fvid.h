@@ -119,6 +119,7 @@ extern BOOL FVid_bBegin;				// TRUE: Inside a fvid_Begin()/fvid_End() pair
 
 extern f32 FVid_fBrightness;			// 1.f is default brightness.  There is clamping that varies on a platform basis
 extern u32 FVid_nSwapCounter;
+extern void (*FVid_pfnFrameBoundary)( void );
 extern u32 FVid_nFrameCounter;			// Increments each time fvid_Begin() is called
 extern BOOL FVid_bPrintHiFreqErrMsg;	// Set to TRUE for one frame every few seconds. Can be used to limit the number of error messages printed.
 
