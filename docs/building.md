@@ -19,6 +19,9 @@ cd "$USERPROFILE"
 git clone https://github.com/julian-perge/metal-arms-pc-port.git
 ```
 
+If `pacman` cannot find a file on the server (error 404), the package list of an older MSYS2 is out of
+date. Run `pacman -Syu`, open the shell again, and repeat the line.
+
 ## One command
 
 Open PowerShell or the Command Prompt. It starts in your user folder, where the clone is:
@@ -37,7 +40,8 @@ The result is `build/windows/ma_win.exe`. The script does three things:
 
 1. It gets the submodule `third_party/XboxXBERecomp` with `git submodule update --init`, if its folder is empty.
 2. It configures an optimized 32-bit build with debug information (`cmake -G Ninja`, `RelWithDebInfo`).
-3. It compiles and links `ma_win.exe`. The exe needs no DLL of MSYS2.
+3. It compiles and links `ma_win.exe`. The exe needs no DLL of MSYS2. GCC prints a warning about
+   `-Wno-pointer-to-int-cast` for each file. It is harmless.
 
 Run it again after you pull changes: it compiles only what changed. When the pull moved the submodule,
 run `git submodule update` first.
