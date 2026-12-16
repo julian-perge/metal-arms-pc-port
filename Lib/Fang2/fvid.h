@@ -120,6 +120,10 @@ extern BOOL FVid_bBegin;				// TRUE: Inside a fvid_Begin()/fvid_End() pair
 extern f32 FVid_fBrightness;			// 1.f is default brightness.  There is clamping that varies on a platform basis
 extern u32 FVid_nSwapCounter;
 extern void (*FVid_pfnFrameBoundary)( void );
+// Set both or neither. While FVid_pfnFrameWanted returns true, FVid_pfnDeliverFrame gets the back buffer
+// right before the present, top row first, or a NULL picture of size 0 when it cannot be read.
+extern bool (*FVid_pfnFrameWanted)( void );
+extern void (*FVid_pfnDeliverFrame)( const u8 *pBGRA, s32 nPitch, u32 nWidth, u32 nHeight );
 extern u32 FVid_nFrameCounter;			// Increments each time fvid_Begin() is called
 extern BOOL FVid_bPrintHiFreqErrMsg;	// Set to TRUE for one frame every few seconds. Can be used to limit the number of error messages printed.
 
