@@ -104,6 +104,7 @@ extern BOOL FWin_bTEMPDebugCullNone;
 // what the ini says, and sets Gameloop_bRetailMode before the game starts.
 static BOOL _bDevMode = FALSE;
 
+static volatile LONG _nCrashLoggerDepth = 0;
 
 static void _TraceV( const char *pszFormat, va_list Args )
 {
@@ -125,11 +126,11 @@ static void _Trace( const char *pszFormat, ... )
 
 	printf( "%s", szBuf );
 	fflush( stdout );
-	ma_bridge_Log( szBuf );
 	if ( _pLogFile ) {
 		fputs( szBuf, _pLogFile );
 		fflush( _pLogFile );
 	}
+	if ( !_nCrashLoggerDepth ) ma_bridge_Log( szBuf );
 }
 
 // <exe dir>\ma_win_log.txt -- beside the executable, like every other file
@@ -346,6 +347,7 @@ static LONG WINAPI _CrashLogger( EXCEPTION_POINTERS *pEP )
 		return EXCEPTION_CONTINUE_SEARCH;
 	}
 
+	InterlockedIncrement( &_nCrashLoggerDepth );
 	_Trace( "\n[ma] *** CRASH ***\n" );
 	_Trace( "[ma] exception code : 0x%08lX\n", (unsigned long)pRec->ExceptionCode );
 	_Trace( "[ma] faulting addr  : 0x%08lX\n", (unsigned long)pRec->ExceptionAddress );
@@ -444,6 +446,7 @@ static LONG WINAPI _CrashLogger( EXCEPTION_POINTERS *pEP )
 
 	fflush( stdout );
 	if( _pLogFile ) fflush( _pLogFile );
+	InterlockedDecrement( &_nCrashLoggerDepth );
 	return EXCEPTION_CONTINUE_SEARCH;
 }
 

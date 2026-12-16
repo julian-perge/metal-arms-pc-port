@@ -5,7 +5,7 @@
 # ///
 """Drives the Windows build of Metal Arms for tools/check_windows_title.sh.
 
-title  Starts ma_win.exe in the `play` launch mode, waits for the title screen or the main menu,
+title  Starts ma_win.exe in the `play` launch mode, waits for the main menu,
        and compares one captured frame with tools/reference/title-windows.png.
 ratio  Prints differing_ratio for two frames, with the crop box and threshold of this driver.
        Use it to measure CROP_BOX, DIFF_THRESHOLD and MAX_DIFFERING_RATIO.
@@ -28,7 +28,7 @@ from PIL import Image
 CROP_BOX = "290,65,1000,155"
 DIFF_THRESHOLD = 64
 MAX_DIFFERING_RATIO = 0.15
-TITLE_MIN_DRAWS = 1
+TITLE_MIN_DRAWS = 1500
 WAIT_TITLE_SECONDS = 120
 PRESS_EVERY_SECONDS = 3.0
 SETTLE_SECONDS = 8
@@ -38,7 +38,7 @@ LOG_FILE = "title-windows.log"
 FRAME_FILE = "title-windows.png"
 HEAT_FILE = "title-windows-diff.png"
 
-SCREEN_RE = re.compile(r"^\[ma\] screen: (title|main menu)\s*$", re.MULTILINE)
+SCREEN_RE = re.compile(r"^\[ma\] screen: main menu\s*$", re.MULTILINE)
 CAPTURE_RE = re.compile(
     r"^\[ma\] capture frame=(\d+) draws=(\d+) tris=(\d+) file=(\S+)\s*$", re.MULTILINE
 )
@@ -480,7 +480,7 @@ def judge(frame, heat):
             f"FAIL: the logo box differs from {REFERENCE.name}: {found:.4f} > {MAX_DIFFERING_RATIO}"
         )
         return False
-    say("PASS: the frame matches the reference picture")
+    say("PASS: the logo box matches the reference picture")
     return True
 
 
@@ -519,7 +519,7 @@ def run_title(game, pad, evidence):
         every=PRESS_EVERY_SECONDS,
     ):
         why = game.why_dead() if not game.alive() else "timeout"
-        say(f"FAIL: the title screen did not appear ({why})")
+        say(f"FAIL: the main menu did not appear ({why})")
         return 1
     mark = SCREEN_RE.search(game.text())
     say(f"PASS: the game's log reports: {mark.group(0)}")
@@ -529,7 +529,7 @@ def run_title(game, pad, evidence):
         CAPTURE_WAIT_SECONDS,
     )
     if not shots:
-        say("FAIL: no frame with draw calls was captured on the title screen")
+        say(f"FAIL: no main menu frame with at least {TITLE_MIN_DRAWS} draw calls was captured")
         return 1
     frame, draws, _, path = shots[-1]
     say(f"PASS: frame {frame} has {draws} draw calls")

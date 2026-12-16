@@ -74,8 +74,7 @@ static void _fstorage_ExeDir( u16 *pu16Out )
 	}
 }
 
-// Portable user data lives in <exe>\user-data\saves\. The old next-to-exe
-// saves\ and flat profile-* files are migrated once.
+// Portable user data lives in <exe>\user-data\saves\.
 static void _fstorage_SaveDir( u16 *pu16Out )
 {
 	u16 wszDir[ MAX_PATH ];
@@ -101,17 +100,16 @@ static void _fstorage_ProfileGlob( u16 *pu16Out )
 	wsprintfW( (unsigned short *)pu16Out, L"%sprofile-*", (unsigned short *)wszDir );
 }
 
-static BOOL _fstorage_MoveProfilesFrom( const u16 *pu16SourceDir, const u16 *pu16SaveDir )
+static void _fstorage_MoveProfilesFrom( const u16 *pu16SourceDir, const u16 *pu16SaveDir )
 {
 	u16 wszGlob[ MAX_PATH ];
 	wsprintfW( (unsigned short *)wszGlob, L"%sprofile-*", (unsigned short *)pu16SourceDir );
 	WIN32_FIND_DATAW fd;
 	HANDLE hFind = FindFirstFileW( (LPCWSTR)wszGlob, &fd );
 	if( hFind == INVALID_HANDLE_VALUE ) {
-		return FALSE;
+		return;
 	}
 
-	BOOL bMoved = FALSE;
 	do {
 		if( fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY ) {
 			continue;
@@ -123,14 +121,12 @@ static BOOL _fstorage_MoveProfilesFrom( const u16 *pu16SourceDir, const u16 *pu1
 #if defined(__APPLE__)
 		if( MoveFileW( (LPCWSTR)wszSrc, (LPCWSTR)wszDst ) ) {
 			DEVPRINTF( "[ FSTORAGE ] moved profile %s -> user-data\\saves\\\n", _fstorage_LogName( fd.cFileName ) );
-			bMoved = TRUE;
 		} else {
 			DEVPRINTF( "[ FSTORAGE ] could not move profile %s (error %lu)\n", _fstorage_LogName( fd.cFileName ), (unsigned long)GetLastError() );
 		}
 #else
 		if( MoveFileW( (LPCWSTR)wszSrc, (LPCWSTR)wszDst ) ) {
 			DEVPRINTF( "[ FSTORAGE ] moved profile %ls -> user-data\\saves\\\n", fd.cFileName );
-			bMoved = TRUE;
 		} else {
 			DEVPRINTF( "[ FSTORAGE ] could not move profile %ls (error %lu)\n", fd.cFileName, (unsigned long)GetLastError() );
 		}
@@ -138,32 +134,18 @@ static BOOL _fstorage_MoveProfilesFrom( const u16 *pu16SourceDir, const u16 *pu1
 	} while( FindNextFileW( hFind, &fd ) );
 
 	FindClose( hFind );
-	return bMoved;
 }
 
-// Skips migration when user-data\saves\ already has a profile, so a
-// half-migrated folder is not clobbered.
 static void _fstorage_MigrateProfiles( void )
 {
 	u16 wszSaveDir[ MAX_PATH ];
 	_fstorage_SaveDir( wszSaveDir );
 
-	u16 wszGlob[ MAX_PATH ];
-	wsprintfW( (unsigned short *)wszGlob, L"%sprofile-*", (unsigned short *)wszSaveDir );
-	WIN32_FIND_DATAW fd;
-	HANDLE hFind = FindFirstFileW( (LPCWSTR)wszGlob, &fd );
-	if( hFind != INVALID_HANDLE_VALUE ) {
-		FindClose( hFind );
-		return;
-	}
-
 	u16 wszExeDir[ MAX_PATH ];
 	_fstorage_ExeDir( wszExeDir );
 	u16 wszOldSaveDir[ MAX_PATH ];
 	wsprintfW( (unsigned short *)wszOldSaveDir, L"%ssaves\\", (unsigned short *)wszExeDir );
-	if( _fstorage_MoveProfilesFrom( wszOldSaveDir, wszSaveDir ) ) {
-		return;
-	}
+	_fstorage_MoveProfilesFrom( wszOldSaveDir, wszSaveDir );
 	_fstorage_MoveProfilesFrom( wszExeDir, wszSaveDir );
 }
 

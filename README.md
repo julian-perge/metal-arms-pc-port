@@ -89,7 +89,7 @@ First run:
    warns if it is not the tested USA release, or if no `default.xbe` is
    present. Alternatively, place your already-extracted disc contents in
    `assets/` so that `mettlearms_xb.mst` sits at its top.
-3. Press play. Profiles live in `user-data/saves/profile-*`. On first start,
+3. Press play. Profiles live in `user-data/saves/profile-*`. At each start,
    the profiles of an older layout (`saves/profile-*` or a flat `profile-*`
    next to the exe) and an old `ma_win.ini` next to the exe move into
    `user-data/`. A file already in `user-data/` is never replaced. A build
@@ -253,8 +253,8 @@ not run the exe.
 
 `tools/check_windows_title.sh` runs in MSYS2 bash on the Windows PC, after the
 build script. It starts `build/check-windows/ma_win.exe` in the `play` launch
-mode, waits for the title screen or the main menu, and saves one frame and the
-game log to `build/evidence/title-windows.png` and `title-windows.log`. It then
+mode, waits for the main menu, and saves one frame of at least 1500 draw calls
+and the game log to `build/evidence/title-windows.png` and `title-windows.log`. It then
 runs `shots-compare diff` on the box of the logo against
 `tools/reference/title-windows.png`, and passes when `differing_ratio` is at or
 below the limit in `tools/windows_drive.py`. It needs `uv` and `shots-compare`
