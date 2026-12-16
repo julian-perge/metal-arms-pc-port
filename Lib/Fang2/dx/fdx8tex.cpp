@@ -4934,11 +4934,10 @@ BOOL CFTexInst::BeginRender_FullScreen()
 				return FALSE;
 			}
 		}
-		if ( SUCCEEDED(FDX8_pDev->SetRenderTarget(pSurface, pDepth)) )
-		{
-			pSurface->Release();
-		}
-		else 
+		// Release the surface also after a failure. A surface that is still held makes each later device reset fail.
+		HRESULT hr = FDX8_pDev->SetRenderTarget(pSurface, pDepth);
+		pSurface->Release();
+		if ( FAILED(hr) )
 		{
 			return FALSE;
 		}
@@ -5012,11 +5011,9 @@ BOOL CFTexInst::BeginRender()
 		{
 			return FALSE;
 		}
-		if (SUCCEEDED(FDX8_pDev->SetRenderTarget(pSurface, pDepth)))
-		{
-			pSurface->Release();
-		}
-		else
+		HRESULT hr = FDX8_pDev->SetRenderTarget(pSurface, pDepth);
+		pSurface->Release();
+		if ( FAILED(hr) )
 		{
 			return FALSE;
 		}
