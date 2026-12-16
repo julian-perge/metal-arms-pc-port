@@ -139,8 +139,8 @@ writes a backtrace next to the exe on a hard crash.
 Public releases ship a stripped `ma_win.exe` (about 7 MB; the unstripped build
 is 70 MB because of DWARF). Development/test zips are deliberately left unstripped, so a crash address
 can be resolved on the spot; only the release packager strips. The debug
-information for each shipped build is archived as `ma_win_<build>.dbg` in
-`releasedbg/`; binaries are not reproducible, so that file is the only way
+information for each shipped build stays beside the zip in `dist/` as
+`ma_win_<build>.dbg` (see [tools/release](tools/release/README.md)); binaries are not reproducible, so that file is the only way
 back from a crash address:
 
 ```
@@ -273,6 +273,9 @@ uv run third_party/XboxXBERecomp/tools/xbe-drive.py press start --frames 600 --u
 
 The game has no guest memory, so a condition must use one of these named values:
 `frame`, `level`, `title_screen`, `main_menu`, `player_x`, `player_y` and `player_z`.
+
+`xbe-drive.py frame OUT` writes the next frame to the file `OUT` as a PNG with the size of
+the back buffer. On Windows it ends with an error while MSAA is on.
 
 ## Configuration (`user-data/ma_win.ini`)
 
