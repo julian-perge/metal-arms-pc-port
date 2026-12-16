@@ -150,6 +150,7 @@ static f32 _afMotorCoarse[ FPADIO_MAX_DEVICES ], _afMotorFine[ FPADIO_MAX_DEVICE
 #define _XINPUT_EMPTY_SLOT_RETRY_MS			1000
 static DWORD _adwXInputEmptySince[ FPADIO_MAX_DEVICES ];
 static _XInputVibration_t _aoXInputVibrationSent[ FPADIO_MAX_DEVICES ];
+static BOOL _abXInputVibrationKnown[ FPADIO_MAX_DEVICES ];	// FALSE until the pad has taken a first value
 
 static BOOL _XInputLoad( void )
 {
@@ -1596,15 +1597,16 @@ void fpadio_ApplyAllForcefeedbacks( void )
 		_XInputVibration_t *poSent = &( _aoXInputVibrationSent[ poDevice->uXInputSlot ] );
 		if( !_abXInputPrevConnected[ poDevice->uXInputSlot ] )
 		{
-			// A pad that comes back does not rumble.
-			fang_MemZero( poSent, sizeof( *poSent ) );
+			// A pad can connect while it still rumbles, for example after a crash, so it always gets a first value.
+			_abXInputVibrationKnown[ poDevice->uXInputSlot ] = FALSE;
 			continue;
 		}
 
-		if( ( poSent->wLeftMotorSpeed != oVibration.wLeftMotorSpeed || poSent->wRightMotorSpeed != oVibration.wRightMotorSpeed ) &&
+		if( ( !_abXInputVibrationKnown[ poDevice->uXInputSlot ] || poSent->wLeftMotorSpeed != oVibration.wLeftMotorSpeed || poSent->wRightMotorSpeed != oVibration.wRightMotorSpeed ) &&
 			( _XINPUT_OK == _pfnXInputSetState( poDevice->uXInputSlot, &oVibration ) ) )
 		{
 			*poSent = oVibration;
+			_abXInputVibrationKnown[ poDevice->uXInputSlot ] = TRUE;
 		}
 	}
 
