@@ -20,8 +20,11 @@ import shutil
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
+from types import TracebackType
+from typing import Any, Self
 
 from PIL import Image
 
@@ -64,11 +67,11 @@ ROOT = Path(__file__).resolve().parent.parent
 REFERENCE = ROOT / "tools" / "reference" / "title-windows.png"
 
 
-def say(text):
+def say(text: str) -> None:
     print(text, flush=True)
 
 
-def put(path, text):
+def put(path: Path, text: str) -> None:
     tmp = Path(str(path) + ".tmp")
     tmp.write_text(text, encoding="utf-8")
     tmp.replace(path)
@@ -83,7 +86,7 @@ STOP_WAIT_SECONDS = 20
 GONE_WAIT_SECONDS = 10
 
 
-def pid_alive(pid):
+def pid_alive(pid: int) -> bool:
     """Tests one PID with tasklist. Exits with a FAIL line when the lookup fails."""
     run = subprocess.run(
         ["tasklist", "/FO", "CSV", "/NH", "/FI", f"PID eq {pid}"],
@@ -104,14 +107,14 @@ def pid_alive(pid):
     return False
 
 
-def read_json(path):
+def read_json(path: Path) -> dict[str, Any] | None:
     try:
         return json.loads(path.read_text(encoding="utf-8"))
     except OSError, ValueError:
         return None
 
 
-def make_kill_on_close_job():
+def make_kill_on_close_job() -> int:
     """Returns a job object handle whose close ends every process in it, or raises OSError."""
 
     class BasicLimits(ctypes.Structure):
@@ -164,7 +167,7 @@ def make_kill_on_close_job():
     return job
 
 
-def assign_to_job(job, pid):
+def assign_to_job(job: int, pid: int) -> None:
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.OpenProcess.restype = ctypes.c_void_p
     kernel32.OpenProcess.argtypes = [ctypes.c_uint32, ctypes.c_int, ctypes.c_uint32]
@@ -180,11 +183,11 @@ def assign_to_job(job, pid):
         kernel32.CloseHandle(handle)
 
 
-def launcher(args):
+def launcher(args: argparse.Namespace) -> int:
     """Hidden mode: runs in the desktop session and owns the game process."""
     stage = Path(args.stage)
 
-    def note(text):
+    def note(text: str) -> None:
         with (stage / "launcher.log").open("a", encoding="utf-8") as out:
             out.write(f"{text}\n")
 
@@ -242,11 +245,11 @@ class DesktopTask:
     Use it as a context manager. Leaving the block runs every cleanup step, whatever failed before.
     """
 
-    def __init__(self, binary, stage, env):
+    def __init__(self, binary: Path, stage: Path, env: dict[str, str]) -> None:
         self.stage = stage
         self.name = f"ma-title-check-{os.getpid()}-{int(time.time())}"
-        self.pid = None
-        self.exit = None
+        self.pid: int | None = None
+        self.exit: dict[str, Any] | None = None
         self.cleanup = ExitStack()
         (stage / "launch-env.json").write_text(json.dumps(env), encoding="utf-8")
         self.script = stage / "start-launcher.cmd"
@@ -257,7 +260,7 @@ class DesktopTask:
             encoding="utf-8",
         )
 
-    def __enter__(self):
+    def __enter__(self) -> Self:
         for step in (
             self.delete_task,
             self.verify_gone,
@@ -268,10 +271,15 @@ class DesktopTask:
             self.cleanup.callback(step)
         return self
 
-    def __exit__(self, *error):
-        return self.cleanup.__exit__(*error)
+    def __exit__(
+        self,
+        kind: type[BaseException] | None,
+        error: BaseException | None,
+        trace: TracebackType | None,
+    ) -> bool | None:
+        return self.cleanup.__exit__(kind, error, trace)
 
-    def schtasks(self, *action):
+    def schtasks(self, *action: str) -> subprocess.CompletedProcess[str]:
         return subprocess.run(
             ["schtasks.exe", "/TN", self.name, *action],
             capture_output=True,
@@ -279,7 +287,7 @@ class DesktopTask:
             check=False,
         )
 
-    def start(self):
+    def start(self) -> None:
         created = self.schtasks(
             "/Create", "/TR", f'"{self.script}"', "/IT", "/SC", "ONCE", "/ST", "00:00", "/F"
         )
@@ -300,37 +308,37 @@ class DesktopTask:
             )
 
     @property
-    def returncode(self):
-        return self.exit and self.exit.get("returncode")
+    def returncode(self) -> int | None:
+        return self.exit.get("returncode") if self.exit else None
 
-    def poll(self):
+    def poll(self) -> int | None:
         if self.exit is None:
             self.exit = read_json(self.stage / "exit.json")
         return None if self.exit is None else self.returncode
 
-    def running_now(self):
-        return self.poll() is None and pid_alive(self.pid)
+    def running_now(self) -> bool:
+        return self.poll() is None and self.pid is not None and pid_alive(self.pid)
 
-    def known_pid(self):
+    def known_pid(self) -> int | None:
         self.poll()
         return self.pid or (self.exit or {}).get("pid")
 
-    def ask_launcher_to_stop(self):
+    def ask_launcher_to_stop(self) -> None:
         put(self.stage / "stop.txt", "stop")
         end = time.monotonic() + STOP_WAIT_SECONDS
         while self.poll() is None and time.monotonic() < end:
             time.sleep(0.2)
 
-    def kill_game(self):
+    def kill_game(self) -> None:
         if pid := self.known_pid():
             subprocess.run(
                 ["taskkill", "/F", "/T", "/PID", str(pid)], capture_output=True, check=False
             )
 
-    def end_task(self):
+    def end_task(self) -> None:
         self.schtasks("/End")
 
-    def verify_gone(self):
+    def verify_gone(self) -> None:
         pid = self.known_pid()
         end = time.monotonic() + GONE_WAIT_SECONDS
         while pid and pid_alive(pid):
@@ -338,12 +346,12 @@ class DesktopTask:
                 raise SystemExit(f"FAIL: the game process still runs after the stop, PID {pid}")
             time.sleep(0.25)
 
-    def delete_task(self):
+    def delete_task(self) -> None:
         self.schtasks("/Delete", "/F")
 
 
 class Game:
-    def __init__(self, binary, stage, env):
+    def __init__(self, binary: str, stage: str, env: dict[str, str]) -> None:
         self.stage = Path(stage).resolve()
         allowed = (ROOT / "build" / "check").resolve()
         if self.stage == allowed or not self.stage.is_relative_to(allowed):
@@ -353,8 +361,8 @@ class Game:
         if self.stage.exists():
             shutil.rmtree(self.stage)
         (self.stage / "cap").mkdir(parents=True)
-        binary = (ROOT / binary).resolve()
-        shutil.copy2(binary, self.stage / binary.name)
+        source = (ROOT / binary).resolve()
+        shutil.copy2(source, self.stage / source.name)
         width, height = (
             int(n) for n in os.environ.get("MA_CHECK_SIZE", "1280x960").lower().split("x")
         )
@@ -374,22 +382,22 @@ class Game:
         )
         full.update(env)
         self.proc = DesktopTask(
-            self.stage / binary.name,
+            self.stage / source.name,
             self.stage,
             {k: v for k, v in full.items() if k.startswith("MA_")},
         )
 
-    def running_now(self):
+    def running_now(self) -> bool:
         return self.proc.running_now()
 
-    def text(self):
+    def text(self) -> str:
         text = self.log.read_text(errors="replace")
         return text[: text.rfind("\n") + 1]
 
-    def alive(self):
+    def alive(self) -> bool:
         return self.proc.poll() is None and not CRASH_RE.search(self.text())
 
-    def why_dead(self):
+    def why_dead(self) -> str:
         found = CRASH_RE.search(self.text())
         if self.proc.poll() is not None:
             return f"the game exited with status {self.proc.returncode}" + (
@@ -399,7 +407,7 @@ class Game:
             return f"the log holds '{found.group(0)}'"
         return "unknown"
 
-    def captures(self, after=0):
+    def captures(self, after: int = 0) -> list[tuple[int, int, int, Path]]:
         out = []
         for m in CAPTURE_RE.finditer(self.text(), after):
             path = self.stage / "cap" / m.group(4)
@@ -407,7 +415,13 @@ class Game:
                 out.append((int(m.group(1)), int(m.group(2)), int(m.group(3)), path))
         return out
 
-    def wait(self, want, timeout, press=None, every=2.0):
+    def wait[T](
+        self,
+        want: Callable[[], T],
+        timeout: float,
+        press: Callable[[], None] | None = None,
+        every: float = 2.0,
+    ) -> T | None:
         end = time.monotonic() + timeout
         last_press = 0.0
         while time.monotonic() < end:
@@ -423,17 +437,17 @@ class Game:
 
 
 class ScriptPad:
-    def __init__(self, path):
-        self.path = Path(path)
+    def __init__(self, path: Path) -> None:
+        self.path = path
         self.seq = 0
         put(self.path, "0 NONE\n")
 
-    def press(self, token):
+    def press(self, token: str) -> None:
         self.seq += 1
         put(self.path, f"{self.seq} {token}\n")
 
 
-def compare(frame, reference, heat):
+def compare(frame: str | Path, reference: str | Path, heat: str | Path | None) -> float | None:
     """Returns differing_ratio of the crop box of two pictures, or None when shots-compare fails."""
     tool = shutil.which("shots-compare") or next(
         (
@@ -466,11 +480,11 @@ def compare(frame, reference, heat):
         return None
 
 
-def settings():
+def settings() -> str:
     return f"crop {CROP_BOX}, threshold {DIFF_THRESHOLD}, limit {MAX_DIFFERING_RATIO}"
 
 
-def judge(frame, heat):
+def judge(frame: Path, heat: Path) -> bool:
     found = compare(frame, REFERENCE, heat)
     if found is None:
         return False
@@ -484,7 +498,7 @@ def judge(frame, heat):
     return True
 
 
-def title(args):
+def title(args: argparse.Namespace) -> int:
     evidence = Path(args.evidence)
     for name in (LOG_FILE, FRAME_FILE, HEAT_FILE):
         (evidence / name).unlink(missing_ok=True)
@@ -498,7 +512,7 @@ def title(args):
     return max(result, scan_log(game, evidence))
 
 
-def scan_log(game, evidence):
+def scan_log(game: Game, evidence: Path) -> int:
     """Saves the log of the stopped game and scans the saved log for a crash line."""
     saved = game.log
     if evidence.exists():
@@ -510,18 +524,18 @@ def scan_log(game, evidence):
     return 0
 
 
-def run_title(game, pad, evidence):
+def run_title(game: Game, pad: ScriptPad, evidence: Path) -> int:
     game.proc.start()
-    if not game.wait(
+    mark = game.wait(
         lambda: SCREEN_RE.search(game.text()),
         WAIT_TITLE_SECONDS,
         lambda: pad.press("START"),
         every=PRESS_EVERY_SECONDS,
-    ):
+    )
+    if not mark:
         why = game.why_dead() if not game.alive() else "timeout"
         say(f"FAIL: the main menu did not appear ({why})")
         return 1
-    mark = SCREEN_RE.search(game.text())
     say(f"PASS: the game's log reports: {mark.group(0)}")
     time.sleep(SETTLE_SECONDS)
     shots = game.wait(
@@ -547,7 +561,7 @@ def run_title(game, pad, evidence):
     return 0
 
 
-def show_ratio(args):
+def show_ratio(args: argparse.Namespace) -> int:
     value = compare(args.frame_b, args.frame_a, args.heat)
     if value is None:
         return 1
@@ -555,7 +569,7 @@ def show_ratio(args):
     return 0
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
