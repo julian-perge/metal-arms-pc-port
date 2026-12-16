@@ -1,11 +1,23 @@
 # Pattern file for the log-measure command, which reads measurements from a game log:
 #   log-measure <game.log> --patterns tools/log_patterns.toml [--measure NAME] [--json]
-# The lines come from the test switches in the README. Slide and jump are not here yet: they need a log
-# line that gives the frame of the pad release or the jump press.
+# The lines come from the test switches in the README.
 
 # MA_POS_TRACE=1: the frame rate from the frame counter and the time of each "[ma] pos" line.
 [fps]
 pattern = '^\[ma\] pos frame=(?P<frame>\d+) .* t=(?P<t>[\d.]+)'
+
+# MA_GROUND_TRACE=1: the distance from the first release of the move stick to the stop, and the height of the
+# first jump, in feet. A position in each frame comes from the "[ma] ground" line, because "[ma] pos" has one
+# in six frames.
+[slide]
+pattern = '^\[ma\] ground frame=(?P<frame>\d+) .* x=(?P<x>-?[\d.]+) y=(?P<y>-?[\d.]+) z=(?P<z>-?[\d.]+)'
+start = '^\[ma\] stick release frame=(?P<frame>\d+)'
+unit = "feet"
+
+[jump]
+pattern = '^\[ma\] ground frame=(?P<frame>\d+) .* x=(?P<x>-?[\d.]+) y=(?P<y>-?[\d.]+) z=(?P<z>-?[\d.]+)'
+start = '^\[ma\] jump press frame=(?P<frame>\d+)'
+unit = "feet"
 
 # MA_SOUND_PEAKS=1: the highest level of each source over the run. The stream group joins the source and the
 # sound name, for example "movie/xb_intro$.bik", "speech/<line>", "music/MA_Theme", "sfx3d/<wave>" and,
