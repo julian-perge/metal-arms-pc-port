@@ -1,17 +1,18 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.15"
 # dependencies = []
 # ///
 """Compares one CSV table that the game has loaded with a parse of the same file bytes.
 
-    python3 tools/check_csv.py <master file> <file> <table> <game log>
+    uv run tools/check_csv.py <master file> <file> <table> <game log>
 
-The game logs the table when MA_CSV_DUMP=<file>:<table> is set (_DumpTablesIfAsked in Lib/Fang2/fgamedata.cpp),
-read through the pointers that its loader fixed up. This script reads <file> out of the master file and parses
-FDataGamFile_Header_t (16 bytes), FDataGamFile_Table_t (16 bytes) and FDataGamFile_Field_t (12 bytes) of
-Lib/Fang2/fdata.h. The two must agree field by field. Prints PASS or FAIL lines and exits 0 only when they agree.
-"""  # noqa: E501
+The game logs the table when MA_CSV_DUMP=<file>:<table> is set (_DumpTablesIfAsked in
+Lib/Fang2/fgamedata.cpp), read through the pointers that its loader fixed up. This script reads
+<file> out of the master file and parses FDataGamFile_Header_t (16 bytes), FDataGamFile_Table_t (16
+bytes) and FDataGamFile_Field_t (12 bytes) of Lib/Fang2/fdata.h. The two must agree field by field.
+Prints PASS or FAIL lines and exits 0 only when they agree.
+"""
 
 import re
 import struct
@@ -26,12 +27,12 @@ FIELD_RE = re.compile(
 END_RE = re.compile(r"^\[ma\] csv dump end file=\S+ table=\S+ tables=(\d+)", re.MULTILINE)
 TYPES = {0: "string", 1: "float", 2: "wide string"}
 
+# {(table index, field index): (type, string length, data hex)}
+type Fields = dict[tuple[int, int], tuple[int, int, str]]
 
-def from_file(mst, name, table):
-    """Map each field of every table with that key string to its type, length and data.
 
-    The map is {(table index, field index): (type, string length, data hex)}.
-    """
+def from_file(mst: bytes, name: str, table: str) -> Fields:
+    """Map each field of every table with that key string to its type, length and data."""
     for i in range(struct.unpack_from("<I", mst, 12)[0]):  # FDataPrjFile_Header_t::nNumEntries
         raw, _, _, start, length = struct.unpack_from("<16sHHII", mst, 108 + 36 * i)
         if raw.split(b"\0")[0].decode("latin-1") == name.lower():
@@ -39,7 +40,7 @@ def from_file(mst, name, table):
             break
     else:
         raise SystemExit(f"FAIL: the master file has no entry '{name}'")
-    fields = {}
+    fields: Fields = {}
     num_tables, tables = struct.unpack_from("<II", data, 4)
     for t in range(num_tables):
         key, _, num_fields, _, first = struct.unpack_from("<IIHHI", data, tables + 16 * t)
@@ -56,8 +57,8 @@ def from_file(mst, name, table):
     return fields
 
 
-def from_log(text):
-    fields = {}
+def from_log(text: str) -> Fields:
+    fields: Fields = {}
     for m in FIELD_RE.finditer(text):
         key = (int(m.group(1)), int(m.group(2)))
         kind, strlen, _ = fields.get(key, (int(m.group(3)), int(m.group(4)), ""))
@@ -65,7 +66,7 @@ def from_log(text):
     return fields
 
 
-def main(mst_path, name, table, log_path):
+def main(mst_path: str, name: str, table: str, log_path: str) -> int:
     text = Path(log_path).read_text(encoding="utf-8", errors="replace")
     if not END_RE.search(text):
         print(f"FAIL: the game log has no end line of the dump of {name}")

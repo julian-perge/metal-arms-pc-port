@@ -32,7 +32,10 @@ What the game must do for this driver, in every build configuration:
 - MA_POS_TRACE=1: log "[ma] pos frame=<n> x= y= z= t=" with the world position of Glitch and the
   time in seconds of the performance counter.
 - MA_GROUND_TRACE=1: log "[ma] ground frame=<n> dt= state= surf= trac= x= y= z=" for the bot of
-  player 0 each frame, with the frame time and the result of its ground probe.
+  player 0 each frame, with the frame time and the result of its ground probe. Also log "[ma] stick
+  release frame=<n>" at the first frame without the move stick, and "[ma] jump press frame=<n>" at
+  the frame that takes a jump from the ground. tools/log_patterns.toml reads the slide and the jump
+  height from them.
 - MA_BOT_TRACE=1: log "[ma] bot frame=<n> t=<game seconds> name= x= y= z=" for each bot in the
   world, on the first frame in each 1/20 s of game time. The bot of a player has the name "player".
 - "[ma] direct level load" when a level is loaded without the menus.
@@ -72,6 +75,7 @@ import signal
 import subprocess
 import sys
 import time
+from collections.abc import Callable
 from pathlib import Path
 
 from PIL import Image
@@ -161,12 +165,15 @@ SCRUBBED = (
 )
 ROOT = Path(__file__).resolve().parent.parent
 
+# One ground trace line: frame, dt, in_air, surface, traction, x, y and z.
+type GroundLine = tuple[int, float, bool, int, float, float, float, float]
 
-def say(text):
+
+def say(text: str) -> None:
     print(text, flush=True)
 
 
-def put(path, text):
+def put(path: Path, text: str) -> None:
     """Replaces a file in one step, so that the game never reads a half-written one."""
     tmp = Path(str(path) + ".tmp")
     tmp.write_text(text, encoding="utf-8")
@@ -174,7 +181,9 @@ def put(path, text):
 
 
 class Game:
-    def __init__(self, binary, stage, env, video=""):
+    def __init__(
+        self, binary: str, stage: str | Path, env: dict[str, str], video: str = ""
+    ) -> None:
         self.stage = Path(stage).resolve()
         allowed = (ROOT / "build" / "check").resolve()
         if self.stage == allowed or not self.stage.is_relative_to(allowed):
@@ -184,8 +193,8 @@ class Game:
         if self.stage.exists():
             shutil.rmtree(self.stage)
         (self.stage / "cap").mkdir(parents=True)
-        binary = (ROOT / binary).resolve()
-        shutil.copy2(binary, self.stage / binary.name)
+        source = (ROOT / binary).resolve()
+        shutil.copy2(source, self.stage / source.name)
         (self.stage / "assets").symlink_to((ROOT / "assets").resolve())
         # No [Paths] Level key: the check must take the route of a player.
         width, height = (
@@ -209,14 +218,14 @@ class Game:
         full.update(env)
         with (self.stage / "stdout.log").open("w", encoding="utf-8") as out:
             self.proc = subprocess.Popen(
-                [str(self.stage / binary.name), "play"],
+                [str(self.stage / source.name), "play"],
                 cwd=self.stage,
                 env=full,
                 stdout=out,
                 stderr=subprocess.STDOUT,
             )
 
-    def close(self):
+    def close(self) -> None:
         if self.proc.poll() is None:
             self.proc.send_signal(signal.SIGTERM)
             try:
@@ -224,15 +233,15 @@ class Game:
             except subprocess.TimeoutExpired:
                 self.proc.kill()
 
-    def text(self):
+    def text(self) -> str:
         """The log up to its last complete line: the game can be in the middle of a line."""
         text = self.log.read_text(errors="replace")
         return text[: text.rfind("\n") + 1]
 
-    def alive(self):
+    def alive(self) -> bool:
         return self.proc.poll() is None and not CRASH_RE.search(self.text())
 
-    def why_dead(self):
+    def why_dead(self) -> str:
         found = CRASH_RE.search(self.text())
         if self.proc.poll() is not None:
             return f"the game exited with status {self.proc.returncode}" + (
@@ -242,7 +251,7 @@ class Game:
             return f"the log holds '{found.group(0)}'"
         return "unknown"
 
-    def captures(self, after=0):
+    def captures(self, after: int = 0) -> list[tuple[int, int, int, Path]]:
         """Returns the finished captures whose log line starts at or after the offset.
 
         Each one is (frame, draws, tris, path).
@@ -254,13 +263,19 @@ class Game:
                 out.append((int(m.group(1)), int(m.group(2)), int(m.group(3)), path))
         return out
 
-    def positions(self):
+    def positions(self) -> list[tuple[int, float, float, float]]:
         return [
             (int(m.group(1)), float(m.group(2)), float(m.group(3)), float(m.group(4)))
             for m in POS_RE.finditer(self.text())
         ]
 
-    def wait(self, want, timeout, press=None, every=2.0):
+    def wait[T](
+        self,
+        want: Callable[[], T],
+        timeout: float,
+        press: Callable[[], None] | None = None,
+        every: float = 2.0,
+    ) -> T | None:
         """Waits until want() returns a true value and returns it.
 
         press() runs while it does not.
@@ -282,12 +297,12 @@ class Game:
 class ScriptPad:
     """The game's own scripted pad: one token in a file is one button press of a few frames."""
 
-    def __init__(self, path):
-        self.path = Path(path)
+    def __init__(self, path: Path) -> None:
+        self.path = path
         self.seq = 0
         put(self.path, "0 NONE\n")
 
-    def press(self, token):
+    def press(self, token: str) -> None:
         self.seq += 1
         put(self.path, f"{self.seq} {token}\n")
 
@@ -295,12 +310,12 @@ class ScriptPad:
 class VirtualPad:
     """State file of the SDL virtual gamepad that the game attaches for MA_VIRTUAL_PAD."""
 
-    def __init__(self, path):
-        self.path = Path(path)
+    def __init__(self, path: Path) -> None:
+        self.path = path
         self.seq = 0
         put(self.path, "seq=0 lx=0 ly=0 buttons=\n")
 
-    def send(self, game, lx=0.0, ly=0.0, buttons=""):
+    def send(self, game: Game, lx: float = 0.0, ly: float = 0.0, buttons: str = "") -> bool:
         """Writes one state and waits until the game logs that SDL delivered it."""
         self.seq += 1
         put(self.path, f"seq={self.seq} lx={lx} ly={ly} buttons={buttons}\n")
@@ -308,7 +323,7 @@ class VirtualPad:
         return game.wait(lambda: want in game.text(), 5) is not None
 
 
-def frame_ok(src, png, min_lit, min_colours):
+def frame_ok(src: Path, png: Path, min_lit: float, min_colours: int) -> bool:
     try:
         img = Image.open(src).convert("RGB")
     except OSError as err:
@@ -324,13 +339,13 @@ def frame_ok(src, png, min_lit, min_colours):
     return lit >= min_lit and colours >= min_colours
 
 
-def keep_log(game, evidence, name):
+def keep_log(game: Game, evidence: str, name: str) -> None:
     game.close()
     if Path(evidence).exists():
         shutil.copy2(game.log, Path(evidence) / name)
 
 
-def drop_old(evidence, names):
+def drop_old(evidence: str, names: list[str]) -> None:
     """Removes the evidence of an earlier run of the mode.
 
     A failed run then leaves none behind.
@@ -339,31 +354,36 @@ def drop_old(evidence, names):
         (Path(evidence) / name).unlink(missing_ok=True)
 
 
-def to_title(game, pad):
-    """Skips the boot movies with START until the game reports the title screen or the main menu."""
-    if not game.wait(
+def to_title(game: Game, pad: ScriptPad) -> re.Match[str] | None:
+    """Skips the boot movies with START until the game reports the title screen or the main menu.
+
+    Returns the match of that log line.
+    """
+    mark = game.wait(
         lambda: SCREEN_RE.search(game.text()), 120, lambda: pad.press("START"), every=3.0
-    ):
+    )
+    if not mark:
         say(
             "FAIL: the title screen did not appear "
             f"({game.why_dead() if not game.alive() else 'timeout'})"
         )
-        return False
-    return True
+        return None
+    return mark
 
 
-def to_level(game, pad):
+def to_level(game: Game, pad: ScriptPad) -> int | None:
     """Walks from the title through the menus into the first campaign level.
 
     Returns the log offset of the load marker.
     """
-    if not to_title(game, pad):
+    screen = to_title(game, pad)
+    if not screen:
         return None
     say("PASS: title screen or main menu reached")
     if early := LOAD_END_RE.search(game.text()):
         say(f"FAIL: a level was loaded before the title screen: {early.group(0)}")
         return None
-    menu = SCREEN_RE.search(game.text()).end()
+    menu = screen.end()
     # A new game: START leaves the title, then A accepts the default row of each menu.
     token = iter(["START"] + ["A"] * 1000)
     m = game.wait(
@@ -391,7 +411,7 @@ def to_level(game, pad):
     return m.end()
 
 
-def skip_cutscene(game, pad):
+def skip_cutscene(game: Game, pad: ScriptPad) -> bool:
     """Skips the intro movie of the level with one START press. The movie runs for minutes.
 
     START outside a movie opens the pause menu. The last A press of the menu walk can also end the
@@ -399,7 +419,7 @@ def skip_cutscene(game, pad):
     the game took the release.
     """
 
-    def playing():
+    def playing() -> bool:
         marks = CUTSCENE_RE.findall(game.text())
         return bool(marks) and marks[-1] == "start"
 
@@ -423,7 +443,7 @@ def skip_cutscene(game, pad):
     return True
 
 
-def paused(game):
+def paused(game: Game) -> bool:
     """Says FAIL and returns True when the pause screen opened.
 
     A check presses no button in the level.
@@ -434,14 +454,14 @@ def paused(game):
     return False
 
 
-def title(args):
+def title(args: argparse.Namespace) -> int:
     drop_old(args.evidence, ["title.png", "title.log"])
     pad = ScriptPad(Path(args.stage).resolve().parent / "title-pad.txt")
     game = Game(args.bin, args.stage, {"MA_PAD_SCRIPT": str(pad.path)})
     try:
-        if not to_title(game, pad):
+        mark = to_title(game, pad)
+        if not mark:
             return 1
-        mark = SCREEN_RE.search(game.text())
         say(f"PASS: the game's log reports: {mark.group(0)}")
         time.sleep(3)
         shots = game.wait(
@@ -463,7 +483,7 @@ def title(args):
         keep_log(game, args.evidence, "title.log")
 
 
-def level(args):
+def level(args: argparse.Namespace) -> int:
     drop_old(args.evidence, ["level.png", "level.log"])
     pad = ScriptPad(Path(args.stage).resolve().parent / "level-pad.txt")
     game = Game(args.bin, args.stage, {"MA_PAD_SCRIPT": str(pad.path)})
@@ -509,7 +529,7 @@ def level(args):
         keep_log(game, args.evidence, "level.log")
 
 
-def csv(args):
+def csv(args: argparse.Namespace) -> int:
     drop_old(args.evidence, ["csv.log"])
     game = Game(args.bin, args.stage, {"MA_CSV_DUMP": f"{CSV_FILE}:{CSV_TABLE}"})
     try:
@@ -534,7 +554,7 @@ def csv(args):
         keep_log(game, args.evidence, "csv.log")
 
 
-def travel(game, seconds):
+def travel(game: Game, seconds: float) -> float | None:
     """Distance in feet between the position of Glitch now and after the given time."""
     before = game.positions()
     if not before:
@@ -546,11 +566,11 @@ def travel(game, seconds):
     return math.dist(before[-1][1:], after[-1][1:])
 
 
-def pad_opened(game):
+def pad_opened(game: Game) -> list[str]:
     return [o.strip() for o in PAD_OPEN_RE.findall(game.text())]
 
 
-def pad_run(args, name, hold_stick):
+def pad_run(args: argparse.Namespace, name: str, hold_stick: bool) -> tuple[float, float] | None:
     """One game run.
 
     Returns (feet moved with no input, feet moved in the measured 3 s), or None on a failure.
@@ -614,7 +634,7 @@ def pad_run(args, name, hold_stick):
         keep_log(game, args.evidence, f"pad-{name}.log")
 
 
-def pad_check(args):
+def pad_check(args: argparse.Namespace) -> int:
     drop_old(args.evidence, ["pad-still.log", "pad-stick.log"])
     quiet = pad_run(args, "still", hold_stick=False)
     if quiet is None:
@@ -639,11 +659,8 @@ def pad_check(args):
     return 0
 
 
-def ground_lines(text, start, end):
-    """Returns the ground trace lines between two log offsets.
-
-    Each one is (frame, dt, in_air, surface, traction, x, y, z).
-    """
+def ground_lines(text: str, start: int, end: int) -> list[GroundLine]:
+    """Returns the ground trace lines between two log offsets."""
     return [
         (
             int(m.group(1)),
@@ -659,7 +676,7 @@ def ground_lines(text, start, end):
     ]
 
 
-def slide_run(args, name, cap, report):
+def slide_run(args: argparse.Namespace, name: str, cap: int, report: list[str]) -> bool:
     """One game run with the frame rate cap given.
 
     Walks Glitch forward, releases the stick and measures the frame rate, the air frames and the
@@ -682,11 +699,11 @@ def slide_run(args, name, cap, report):
     report.append(f"--- FrameRateCap={cap} ---")
     say(report[-1])
 
-    def tell(text):
+    def tell(text: str) -> None:
         say(text)
         report.append(text)
 
-    def acked():
+    def acked() -> int:
         """Log offset of the line in which the game took the last state of the virtual pad."""
         return game.text().find(f"[ma] input: virtual pad seq={vpad.seq} ")
 
@@ -812,7 +829,7 @@ def slide_run(args, name, cap, report):
             f"shorter than {PROBE_MIN_SECS * 1000:.1f} ms"
         )
 
-        kinds = {}
+        kinds: dict[str, int] = {}
         for f in frames:
             if not f[2]:
                 kind = SURFACE_NAMES[f[3]] if 0 <= f[3] < len(SURFACE_NAMES) else str(f[3])
@@ -856,14 +873,14 @@ def slide_run(args, name, cap, report):
         keep_log(game, args.evidence, f"slide-{name}.log")
 
 
-def slide(args):
+def slide(args: argparse.Namespace) -> int:
     """Measures the slide twice: with the default frame rate cap of 60, and with no cap."""
     drop_old(
         args.evidence,
         ["slide.txt", "slide.log", "slide-60.log", "slide-uncapped.log"]
         + [f"slide-{kind}.log" for kind in SURFACE_NAMES],
     )
-    report = []
+    report: list[str] = []
     try:
         for name, cap in (("60", 60), ("uncapped", 0)):
             if not slide_run(args, name, cap, report):
@@ -873,7 +890,7 @@ def slide(args):
         (Path(args.evidence) / "slide.txt").write_text("\n".join(report) + "\n")
 
 
-def main():
+def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("mode", choices=["title", "level", "pad", "slide", "csv"])
     ap.add_argument("--bin", required=True)

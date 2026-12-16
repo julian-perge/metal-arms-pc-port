@@ -1,11 +1,11 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.15"
 # dependencies = []
 # ///
 """Checks a Metal Arms master file (mettlearms_xb.mst) the way the engine reads it at startup.
 
-    python3 tools/check_mst.py [assets/mettlearms_xb.mst]
+    uv run tools/check_mst.py [assets/mettlearms_xb.mst]
 
 _ReadMasterDir in Lib/Fang2/ffile.cpp logs "Switching to Directory Mode" and goes on with no error
 when the header is not exact, and the game then fails later. The layout is FDataPrjFile_Header_t
@@ -39,7 +39,7 @@ COMPILERS = [
 ALIGNMENT = 2048  # FDATA_PRJFILE_FILE_ALIGNMENT for Xbox
 
 
-def main(path):
+def main(path: str) -> int:
     data = Path(path).read_bytes()
     bad = []
     if len(data) < HEADER:

@@ -261,6 +261,8 @@ runs `shots-compare diff` on the box of the logo against
 below the limit in `tools/windows_drive.py`. It needs `uv` and `shots-compare`
 on PATH.
 
+`tools/check_python.sh` runs the format, lint and type checks on every Python file.
+
 `MA_BRIDGE=1` starts the bridge on macOS and Windows. It is off without the switch.
 `third_party/XboxXBERecomp/tools/xbe-drive.py` can then read the status and the log
 of the running game and hold buttons:
