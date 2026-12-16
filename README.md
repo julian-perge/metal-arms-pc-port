@@ -139,8 +139,8 @@ writes a backtrace next to the exe on a hard crash.
 Public releases ship a stripped `ma_win.exe` (about 7 MB; the unstripped build
 is 70 MB because of DWARF). Development/test zips are deliberately left unstripped, so a crash address
 can be resolved on the spot; only the release packager strips. The debug
-information for each shipped build is archived as `ma_win_<build>.dbg` in
-`releasedbg/`; binaries are not reproducible, so that file is the only way
+information for each shipped build stays beside the zip in `dist/` as
+`ma_win_<build>.dbg` (see [tools/release](tools/release/README.md)); binaries are not reproducible, so that file is the only way
 back from a crash address:
 
 ```
