@@ -1,12 +1,15 @@
-// A stand-in dinput8.dll with one pad, for tools/check_pads.py.
+// A stand-in dinput8.dll with one or two pads, for tools/check_pads.py.
 //
 // Windows loads the dinput8.dll in the folder of an exe before the one of the system, so the exe needs no change. The
 // file that MA_STANDIN_PAD names holds one line, and each Poll reads it again:
 //
-//   <vendor> <product> <xinput 0|1> <button count> <axes> <8 axis values 0..65535> <pressed buttons> <hat>
+//   <vendor> <product> <xinput 0|1> <button count> <axes> <8 axis values 0..65535> <pressed buttons> <hat> <focus 0|1> <pads>
 //
 // <axes> lists the axes of the pad in the order of EnumObjects, each one as its place in DIJOYSTATE2 (0 X, 1 Y, 2 Z,
-// 3 Rx, 4 Ry, 5 Rz, 6 and 7 sliders). The ids and the button mask are hexadecimal. The hat is in 1/100 degrees, or -1.
+// 3 Rx, 4 Ry, 5 Rz, 6 and 7 sliders, 8 another kind), and two axes can have the same place. The ids and the button mask
+// are hexadecimal. The hat is in 1/100 degrees, or -1. With two pads the second one has this state. The first one has sent
+// no report yet, so each of its axes is in the exact middle. With no such line there is no pad. pad_check.exe asks
+// StandinFocus if it has the focus.
 
 #define DIRECTINPUT_VERSION 0x0800
 #include <windows.h>
@@ -21,10 +24,11 @@ struct Pad {
 	long anAxis[ 8 ];
 	unsigned long uPressed;
 	long nHat;
+	int nFocus, nPads;
 };
 
 static Pad _oPad;
-static long _anMin[ 8 ], _anMax[ 8 ];
+static long _anMin[ 9 ], _anMax[ 9 ];
 
 static bool _Read( void )
 {
@@ -36,18 +40,23 @@ static bool _Read( void )
 	{
 		return false;
 	}
-	int nRead = fscanf( pFile, "%x %x %u %u %8s %ld %ld %ld %ld %ld %ld %ld %ld %lx %ld", &oNew.uVendor, &oNew.uProduct,
+	int nRead = fscanf( pFile, "%x %x %u %u %8s %ld %ld %ld %ld %ld %ld %ld %ld %lx %ld %d %d", &oNew.uVendor, &oNew.uProduct,
 		&oNew.uXInput, &oNew.uButtons, oNew.szAxes, &oNew.anAxis[ 0 ], &oNew.anAxis[ 1 ], &oNew.anAxis[ 2 ],
-		&oNew.anAxis[ 3 ], &oNew.anAxis[ 4 ], &oNew.anAxis[ 5 ], &oNew.anAxis[ 6 ], &oNew.anAxis[ 7 ], &oNew.uPressed, &oNew.nHat );
+		&oNew.anAxis[ 3 ], &oNew.anAxis[ 4 ], &oNew.anAxis[ 5 ], &oNew.anAxis[ 6 ], &oNew.anAxis[ 7 ], &oNew.uPressed, &oNew.nHat, &oNew.nFocus, &oNew.nPads );
 	fclose( pFile );
-	if( 15 == nRead )
+	if( 17 == nRead )
 	{
 		_oPad = oNew;
 	}
-	return 15 == nRead;
+	else
+	{
+		memset( &_oPad, 0, sizeof( _oPad ) );
+		_oPad.nFocus = 1;
+	}
+	return 17 == nRead;
 }
 
-static void _Instance( DIDEVICEINSTANCEA *poInstance )
+static void _Instance( DIDEVICEINSTANCEA *poInstance, int nPad )
 {
 	DWORD dwSize = poInstance->dwSize;
 	GUID Product = { (unsigned long)MAKELONG( _oPad.uVendor, _oPad.uProduct ), 0, 0, { 0, 0, 'P', 'I', 'D', 'V', 'I', 'D' } };
@@ -55,6 +64,7 @@ static void _Instance( DIDEVICEINSTANCEA *poInstance )
 	memset( poInstance, 0, dwSize );
 	poInstance->dwSize = dwSize;
 	poInstance->guidInstance = Product;
+	poInstance->guidInstance.Data2 = (unsigned short)nPad;
 	poInstance->guidProduct = Product;
 	poInstance->dwDevType = DI8DEVTYPE_GAMEPAD;
 	strcpy( poInstance->tszInstanceName, "Stand-in pad" );
@@ -62,6 +72,7 @@ static void _Instance( DIDEVICEINSTANCEA *poInstance )
 }
 
 struct Device : IDirectInputDevice8A {
+	int nPad;
 	STDMETHOD( QueryInterface )( REFIID, void ** ) { return E_NOTIMPL; }
 	STDMETHOD_( ULONG, AddRef )() { return 1; }
 	STDMETHOD_( ULONG, Release )() { return 0; }
@@ -76,7 +87,7 @@ struct Device : IDirectInputDevice8A {
 	}
 	STDMETHOD( EnumObjects )( LPDIENUMDEVICEOBJECTSCALLBACKA pfnCallback, LPVOID pParam, DWORD dwFlags )
 	{
-		const GUID *apTypes[ 8 ] = { &GUID_XAxis, &GUID_YAxis, &GUID_ZAxis, &GUID_RxAxis, &GUID_RyAxis, &GUID_RzAxis, &GUID_Slider, &GUID_Slider };
+		const GUID *apTypes[ 9 ] = { &GUID_XAxis, &GUID_YAxis, &GUID_ZAxis, &GUID_RxAxis, &GUID_RyAxis, &GUID_RzAxis, &GUID_Slider, &GUID_Slider, &GUID_Unknown };
 
 		if( DIDFT_AXIS != dwFlags )
 		{
@@ -125,12 +136,19 @@ struct Device : IDirectInputDevice8A {
 			return E_INVALIDARG;
 		}
 		memset( poState, 0, dwSize );
+		memset( poState->rgdwPOV, 0xFF, sizeof( poState->rgdwPOV ) );
+		if( nPad != _oPad.nPads )
+		{
+			return DI_OK;	// 0 is the middle of the range that the game sets
+		}
 		for( const char *pszAxis = _oPad.szAxes; *pszAxis; ++pszAxis )
 		{
 			int nAxis = *pszAxis - '0';
-			( (LONG *)poState )[ nAxis ] = _anMin[ nAxis ] + MulDiv( _oPad.anAxis[ nAxis ], _anMax[ nAxis ] - _anMin[ nAxis ], 65535 );
+			if( nAxis < 8 )
+			{
+				( (LONG *)poState )[ nAxis ] = _anMin[ nAxis ] + MulDiv( _oPad.anAxis[ nAxis ], _anMax[ nAxis ] - _anMin[ nAxis ], 65535 );
+			}
 		}
-		memset( poState->rgdwPOV, 0xFF, sizeof( poState->rgdwPOV ) );
 		poState->rgdwPOV[ 0 ] = (DWORD)_oPad.nHat;
 		for( unsigned uButton = 0; uButton < _oPad.uButtons; ++uButton )
 		{
@@ -143,7 +161,7 @@ struct Device : IDirectInputDevice8A {
 	STDMETHOD( SetEventNotification )( HANDLE ) { return E_NOTIMPL; }
 	STDMETHOD( SetCooperativeLevel )( HWND, DWORD ) { return DI_OK; }
 	STDMETHOD( GetObjectInfo )( LPDIDEVICEOBJECTINSTANCEA, DWORD, DWORD ) { return E_NOTIMPL; }
-	STDMETHOD( GetDeviceInfo )( LPDIDEVICEINSTANCEA poInstance ) { _Instance( poInstance ); return DI_OK; }
+	STDMETHOD( GetDeviceInfo )( LPDIDEVICEINSTANCEA poInstance ) { _Instance( poInstance, nPad ); return DI_OK; }
 	STDMETHOD( RunControlPanel )( HWND, DWORD ) { return E_NOTIMPL; }
 	STDMETHOD( Initialize )( HINSTANCE, DWORD, REFGUID ) { return E_NOTIMPL; }
 	STDMETHOD( CreateEffect )( REFGUID, LPCDIEFFECT, LPDIRECTINPUTEFFECT *, LPUNKNOWN ) { return E_NOTIMPL; }
@@ -162,20 +180,25 @@ struct Device : IDirectInputDevice8A {
 	STDMETHOD( GetImageInfo )( LPDIDEVICEIMAGEINFOHEADERA ) { return E_NOTIMPL; }
 };
 
-static Device _oDevice;
+static Device _aoDevices[ 3 ];
 
 struct Input : IDirectInput8A {
 	STDMETHOD( QueryInterface )( REFIID, void ** ) { return E_NOTIMPL; }
 	STDMETHOD_( ULONG, AddRef )() { return 1; }
 	STDMETHOD_( ULONG, Release )() { return 0; }
-	STDMETHOD( CreateDevice )( REFGUID, LPDIRECTINPUTDEVICE8A *ppoDevice, LPUNKNOWN ) { *ppoDevice = &_oDevice; return DI_OK; }
+	STDMETHOD( CreateDevice )( REFGUID rInstance, LPDIRECTINPUTDEVICE8A *ppoDevice, LPUNKNOWN )
+	{
+		_aoDevices[ rInstance.Data2 ].nPad = rInstance.Data2;
+		*ppoDevice = &_aoDevices[ rInstance.Data2 ];
+		return DI_OK;
+	}
 	STDMETHOD( EnumDevices )( DWORD, LPDIENUMDEVICESCALLBACKA pfnCallback, LPVOID pParam, DWORD )
 	{
 		DIDEVICEINSTANCEA oInstance;
 		oInstance.dwSize = sizeof( oInstance );
-		if( _Read() )
+		for( int nPad = 1; _Read() && ( nPad <= _oPad.nPads ); ++nPad )
 		{
-			_Instance( &oInstance );
+			_Instance( &oInstance, nPad );
 			pfnCallback( &oInstance, pParam );
 		}
 		return DI_OK;
@@ -189,6 +212,11 @@ struct Input : IDirectInput8A {
 };
 
 static Input _oInput;
+
+extern "C" __declspec( dllexport ) BOOL StandinFocus( void )
+{
+	return 0 != _oPad.nFocus;
+}
 
 extern "C" __declspec( dllexport ) HRESULT WINAPI DirectInput8Create( HINSTANCE, DWORD, REFIID, LPVOID *ppInterface, LPUNKNOWN )
 {

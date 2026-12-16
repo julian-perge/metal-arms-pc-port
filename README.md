@@ -258,8 +258,8 @@ It does not run them.
 
 `tools/check_pads.py` runs in MSYS2 bash on the Windows PC, after
 `./build.sh pad_check pad_standin`. It needs no pad: a stand-in `dinput8.dll` sends
-the reports of an Xbox One, a DualShock 4, a DualSense, a Switch Pro and three
-unknown pads, and each control has to arrive at the right game input.
+the reports of an Xbox One, a DualShock 4, a DualSense, a Switch Pro, a DragonRise
+and three unknown pads, and each control has to arrive at the right game input.
 
 `tools/check_windows_title.sh` runs in MSYS2 bash on the Windows PC, after the
 build script. It starts `build/check-windows/ma_win.exe` in the `play` launch
@@ -334,8 +334,8 @@ canvas centred on screen.
   table of about 870 pads (PlayStation, Switch Pro and others, from the
   [SDL game controller database](https://github.com/mdqinc/SDL_GameControllerDB)).
   A pad that is not in the table gets the most common layout. If a button is
-  wrong, run `tools/pad_check.sh` (MSYS2, see [docs/building.md](docs/building.md))
-  and report what it prints.
+  wrong, run `tools/pad_check.sh` (MSYS2, see [docs/building.md](docs/building.md)).
+  It opens a window that asks for each button. Report what it prints.
 - **Keyboard and mouse:** gameplay reads the same action layer, with mouse
   look built in - there is no separate keyboard/mouse consumer path.
 - Keyboard overrides per mapping go through `[KEYMAP]` (key names like `Tab`,
