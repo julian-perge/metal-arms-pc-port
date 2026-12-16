@@ -1104,8 +1104,9 @@ void CWeaponLaser::_TracerKilledCallback( TracerDef_t *pTracerDef, TracerKillRea
 			CFVec3A vSecondaryPos = pImpact->UnitFaceNormal;
 			vSecondaryPos.Mul( 0.75f );
 			vSecondaryPos.Add( pImpact->ImpactPoint );
-			_SpawnLaserOneShotParticle( UserProps.hRetailEndParticle, vSecondaryPos.v3,
-										&pImpact->UnitFaceNormal.v3, fTierIntensity );
+			// Not a one-burst effect: Laser06 and Laser06a burst for 0.1 s and then end.
+			fparticle_SpawnEmitter( UserProps.hRetailEndParticle, vSecondaryPos.v3,
+									&pImpact->UnitFaceNormal.v3, fTierIntensity );
 		}
 	} else {
 		pCollMaterial->DrawAllDrawableParticles(
@@ -1980,5 +1981,3 @@ void CWeaponLaser::ClassHierarchyResetToState( void ) {
 void CWeaponLaser::NotifyAmmoMightHaveChanged( void ) {
 
 }
-
-
