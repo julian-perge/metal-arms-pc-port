@@ -503,6 +503,14 @@ void gamepad_ZeroControllerValues( void ) {
 	fpad_ZeroAllControllerSamples();
 }
 
+BOOL gamepad_SkipPressed( u32 nPortIndex, f32 fSecsPlayed ) {
+	const BOOL bMenuMap = ( gamepad_GetMapping( nPortIndex ) == GAMEPAD_MAP_MENU );
+	const FPad_Sample_t *pA = Gamepad_aapSample[nPortIndex][bMenuMap ? GAMEPAD_MENU_ACCEPT : GAMEPAD_MAIN_JUMP];
+	const FPad_Sample_t *pStart = Gamepad_aapSample[nPortIndex][bMenuMap ? GAMEPAD_MENU_START : GAMEPAD_MAIN_PAUSE];
+
+	return fSecsPlayed >= 0.5f && ( ( pA->uLatches | pStart->uLatches ) & GAMEPAD_BUTTON_1ST_PRESS_MASK );
+}
+
 BOOL gamepad_AxisSlider( f32 &rfNewValue,			// if TRUE is returned, the new value is stored here
 						 f32 fLastValue,			// the last value returned (changes will be made from here)
 						 f32 fMin/*=0.0f*/,			// the min acceptable value stored in rfNewValue

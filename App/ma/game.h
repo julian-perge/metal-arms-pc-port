@@ -349,7 +349,6 @@ extern BOOL game_LoadLevel( cchar *pszLevelTitle, BOOL bShowLoadingScreen=TRUE, 
 extern BOOL game_LoadGenericDebugLevel( cchar *pszWorldResName );
 extern void game_UnloadLevel( void );
 extern GameTypes_e game_GetCurrentType( void );
-extern BOOL game_IsCurrentGameAReplay( void );
 extern void game_SetupRenderTargets();
 
 
@@ -362,10 +361,10 @@ extern BOOL game_Work( void );
 extern BOOL game_Draw( void );
 
 // misc functions:
-extern BOOL game_BeginCutScene( cchar *pszCutSceneTitle=NULL, BOOL bImmediate=FALSE );
+extern BOOL game_BeginCutScene( BOOL bImmediate=FALSE );
 extern BOOL game_EndCutScene( BOOL bImmediate=FALSE ); 
 
-extern BOOL game_EnterLetterbox( cchar *pszCutSceneName=NULL, BOOL bImmediate=FALSE, BOOL bAllowMovieSkip=TRUE ); // Do we want to immediately enter letterbox (ie, no scrolling on of bars)
+extern BOOL game_EnterLetterbox( BOOL bImmediate=FALSE, BOOL bAllowMovieSkip=TRUE ); // Do we want to immediately enter letterbox (ie, no scrolling on of bars)
 extern BOOL game_LeaveLetterbox( BOOL bImmediate = FALSE); // Do we want to immediately exit letterbox? (No scrolling?)
 
 extern BOOL game_EnterNonAmbientTalk();
