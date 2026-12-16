@@ -66,11 +66,8 @@ typedef struct {
 		// sound vars
 	f32 fSndUnitVolume;			// how loud should we play any attached sound
 	f32 fSndPitchMultiplier;	// how should we pitch the sound, 1.0f is none
-
-	// Retail v8 serializes this extra 8-byte value here, before NumPerBurst;
-	// the leaked struct had it at the end, which shifted every later field.
-	// Its meaning is unknown; it holds (1,100) in most shipped files.
-	CFVec2 V8Extra;
+	f32 fSndPitchMultiplierMax;	// each burst picks a pitch from fSndPitchMultiplier to this (retail 0x00245BC9)
+	f32 fSndOuterRadius;		// the sound is silent from this distance on, in feet (retail 0x00245BF3)
 
 	/////////////////////////////////////////////////////////////////////////////////////////
 	// BURST PARTICLE VARIABLES - THOSE AFFECTING ALL OF THE PARTICLE OF AN INDIVIDUAL BURST
@@ -164,6 +161,8 @@ typedef struct {
 		fMaxLightRadius = fang_ConvertEndian( fMaxLightRadius );
 		fSndUnitVolume = fang_ConvertEndian( fSndUnitVolume );
 		fSndPitchMultiplier = fang_ConvertEndian( fSndPitchMultiplier );
+		fSndPitchMultiplierMax = fang_ConvertEndian( fSndPitchMultiplierMax );
+		fSndOuterRadius = fang_ConvertEndian( fSndOuterRadius );
 		NumPerBurst.ChangeEndian();
 		SecsBetweenBursts.ChangeEndian();
 		fSecsToEmit = fang_ConvertEndian( fSecsToEmit );
@@ -205,7 +204,6 @@ typedef struct {
 		SpikeScale.ChangeEndian();
 		SpikeDuration.ChangeEndian();
 		SpikeHold.ChangeEndian();
-		V8Extra.ChangeEndian();
 	}	
 } FParticleKeyFrame_t;
 

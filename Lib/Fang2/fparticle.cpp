@@ -1285,7 +1285,8 @@ BOOL CPEmitter::Work( f32 fSecsSinceLastWork ) {
 				if( m_nFlags & _EMITTER_FLAGS_ENABLE_BURST_SOUND ) {
 					if( m_pDef->hSound != FSNDFX_INVALID_FX_HANDLE ) {
 						EmitterPos_WS.Set( *m_pPos );
-						fsndfx_Play3D( m_pDef->hSound, &EmitterPos_WS, 100.0f, -1.0f, _pFrame->fSndUnitVolume, _pFrame->fSndPitchMultiplier );
+						fsndfx_Play3D( m_pDef->hSound, &EmitterPos_WS, _pFrame->fSndOuterRadius, -1.0f, _pFrame->fSndUnitVolume,
+							fmath_RandomFloatRange( _pFrame->fSndPitchMultiplier, _pFrame->fSndPitchMultiplierMax ) );
 					}
 				}
 
@@ -3185,6 +3186,8 @@ void fparticle_CalculateKeyFrame( FParticleKeyFrame_t *pKeyFrame, const FParticl
 
 	pKeyFrame->fSndUnitVolume = FMATH_FPOT( fUnitIntensity,		pMin->fSndUnitVolume,		pMax->fSndUnitVolume );
 	pKeyFrame->fSndPitchMultiplier = FMATH_FPOT( fUnitIntensity, pMin->fSndPitchMultiplier, pMax->fSndPitchMultiplier );
+	pKeyFrame->fSndPitchMultiplierMax = FMATH_FPOT( fUnitIntensity, pMin->fSndPitchMultiplierMax, pMax->fSndPitchMultiplierMax );
+	pKeyFrame->fSndOuterRadius = FMATH_FPOT( fUnitIntensity,	pMin->fSndOuterRadius,		pMax->fSndOuterRadius );
 
 	pKeyFrame->NumPerBurst.ReceiveLerpOf( fUnitIntensity,		pMin->NumPerBurst,			pMax->NumPerBurst );
 	pKeyFrame->SecsBetweenBursts.ReceiveLerpOf( fUnitIntensity,	pMin->SecsBetweenBursts,	pMax->SecsBetweenBursts );
