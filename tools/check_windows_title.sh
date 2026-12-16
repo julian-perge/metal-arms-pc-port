@@ -34,8 +34,8 @@ for EXE in "${EXES[@]}"; do
 done
 [ -n "$MST" ] || fail "assets/mettlearms_xb.mst is missing in this folder and in each parent folder (extract your own disc into assets/)"
 pass "$MST is present"
-python3 tools/check_mst.py "$MST" || fail "the engine would not accept $MST"
-command -v uv >/dev/null 2>&1 || fail "uv is not installed (tools/windows_drive.py runs through uv)"
+command -v uv >/dev/null 2>&1 || fail "uv is not installed (the Python tools run through uv)"
+uv run --quiet --script tools/check_mst.py "$MST" || fail "the engine would not accept $MST"
 [ "$MODE" = level ] || command -v shots-compare >/dev/null 2>&1 || fail "shots-compare is not installed"
 mkdir -p "$EVIDENCE"
 for EXE in "${EXES[@]}"; do

@@ -210,7 +210,7 @@ Fullscreen=0
 the repo root, sends pad input through the game's own script hook and through an
 SDL virtual gamepad, and reads the frames and the log that the game writes.
 
-`python3 tools/check_mst.py assets/mettlearms_xb.mst` checks the master file the
+`uv run tools/check_mst.py assets/mettlearms_xb.mst` checks the master file the
 way the engine reads it, and the game modes of `tools/check_macos.sh` run it
 first. The engine does not stop when the header is not exact: it logs
 "Switching to Directory Mode" and fails later, and the game modes fail on that line.
@@ -236,8 +236,9 @@ The checks use these environment switches: `MA_MUTE=1`, `MA_LOG=<file>`,
 `MA_GROUND_TRACE=1`, `MA_BOT_TRACE=1`, `MA_CUTSCENE_SKIP=1`, `MA_SOUND_PEAKS=1`,
 `MA_SOUND_OUT=<file>`, `MA_LONG_FRAME=<frame>:<ms>`, `MA_LEVEL_WIN=<frame>` and `MA_CSV_DUMP=<file>:<table>`.
 `tools/macos_drive.py` describes each one. `MA_CHECK_SIZE=<width>x<height>` sets the picture size that `tools/check_macos.sh` writes to `user-data/ma_win.ini`. `tools/log_patterns.toml` maps the
-log lines of `MA_POS_TRACE` and `MA_SOUND_PEAKS` to the frame rate and the
-sound peaks, for the `log-measure` command.
+log lines of `MA_POS_TRACE`, `MA_GROUND_TRACE` and `MA_SOUND_PEAKS` to the
+frame rate, the slide and the jump height, and the sound peaks, for the
+`log-measure` command.
 
 The Windows build reads the same switches except `MA_MUTE` and `MA_SOUND_OUT`,
 so a test run on Windows can drive the game and read its frames and its log in
@@ -268,6 +269,8 @@ and a lit frame of it has at least 100 draw calls. The frames and logs go to
 `build/evidence/level-check-windows.*` and `level-check-windows-release.*`. Exe paths
 after `level` replace the two exes.
 
+`tools/check_python.sh` runs the format, lint and type checks on every Python file.
+
 `MA_BRIDGE=1` starts the bridge on macOS and Windows. It is off without the switch.
 `third_party/XboxXBERecomp/tools/xbe-drive.py` can then read the status and the log
 of the running game and hold buttons:
@@ -285,6 +288,7 @@ The game has no guest memory, so a condition must use one of these named values:
 |---|---|---|---|
 | `[Video]` | `Width` / `Height` / `ColorBits` | 640 / 480 / 32 | Present backbuffer size. The desktop size works too, 4K included, and the launch dialog lists it as "(desktop)". A size that the display cannot show falls back to the desktop size, with a line in the log |
 | `[Video]` | `Fullscreen` | 0 | 1 = fullscreen. On Windows only a picture with the desktop size fills the screen, in a window with no frame. A smaller picture opens in a window with a title bar in the centre of the work area, which can be moved |
+| `[Video]` | `Display` | 0 | Windows only. The display that the game uses: 0 = the main display of Windows, 1 = the second one, 2 = the third one, and so on. The launch dialog shows the number and the size of each display. A number that is not there uses the main display, with a line in the log |
 | `[Video]` | `MovieScaling` | `fit` | Bink frame scaler: `fit` (aspect-locked, pillars where needed), `fill`, `stretch` |
 | `[Video]` | `FrameRateCap` | 60 | Highest frame rate while the game does not hold its own rate. `0` = no limit. The game logic was tuned for 60 fps. `tools/check_macos.sh slide` measures how Glitch moves with the cap and without it |
 | `[Video]` | `MSAA` | 0 | Multisample anti-aliasing: `0` off, or `2`/`4`/`8`/`16` samples; uses the highest level the driver reports at or below the request (also in the launcher) |
@@ -343,6 +347,9 @@ The tree builds as a 32-bit Windows graphical exe with mingw-w64. It refuses
 ABI (32-bit `long`, 4-byte pointers) and is layout-sensitive at class
 granularity, so a 64-bit build would corrupt struct layouts silently. The
 macOS arm64 build is the one exception (see "Run it on macOS").
+
+On Windows, follow [docs/building.md](docs/building.md): MSYS2, one `pacman` line
+and one command. With another 32-bit mingw-w64, name its folder in `MA_TOOLS`:
 
 ```
 git submodule update --init
