@@ -336,6 +336,9 @@ ABI (32-bit `long`, 4-byte pointers) and is layout-sensitive at class
 granularity, so a 64-bit build would corrupt struct layouts silently. The
 macOS arm64 build is the one exception (see "Run it on macOS").
 
+On Windows, follow [docs/building.md](docs/building.md): MSYS2, one `pacman` line
+and one command. With another 32-bit mingw-w64, name its folder in `MA_TOOLS`:
+
 ```
 git submodule update --init
 cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-mingw-i686.cmake
