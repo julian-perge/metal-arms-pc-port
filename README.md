@@ -89,7 +89,7 @@ First run:
    warns if it is not the tested USA release, or if no `default.xbe` is
    present. Alternatively, place your already-extracted disc contents in
    `assets/` so that `mettlearms_xb.mst` sits at its top.
-3. Press play. Profiles live in `user-data/saves/profile-*`. On first start,
+3. Press play. Profiles live in `user-data/saves/profile-*`. At each start,
    the profiles of an older layout (`saves/profile-*` or a flat `profile-*`
    next to the exe) and an old `ma_win.ini` next to the exe move into
    `user-data/`. A file already in `user-data/` is never replaced. A build

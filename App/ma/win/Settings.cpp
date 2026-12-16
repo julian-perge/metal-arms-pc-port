@@ -65,8 +65,11 @@ void CSettings::SetSettingsFilename( cchar *pszSettingsFilenameOnly ) {
 				const BOOL bCreated = CreateDirectoryA( szFull, NULL );
 				if( bCreated || GetLastError() == ERROR_ALREADY_EXISTS ) {
 					strcat( szFull, pszSettingsFilenameOnly );
-					MoveFileA( szBesideExe, szFull );
-					_sSettingsFilename = szFull;
+					const BOOL bMoved = MoveFileA( szBesideExe, szFull );
+					const BOOL bOnlyBesideExe = !bMoved &&
+						( GetFileAttributesA( szFull ) == INVALID_FILE_ATTRIBUTES ) &&
+						( GetFileAttributesA( szBesideExe ) != INVALID_FILE_ATTRIBUTES );
+					_sSettingsFilename = bOnlyBesideExe ? szBesideExe : szFull;
 				} else {
 					_sSettingsFilename = szBesideExe;
 				}
