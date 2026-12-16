@@ -74,6 +74,10 @@ BOOL FDX8Vid_bDestAlpha = FALSE;	//R133: TRUE if the back buffer really has alph
 
 #define WM_MOUSEWHEEL							0x020A		// Not sure why this symbol isn't defined when I compile
 
+#ifndef WM_GETDPISCALEDSIZE
+#define WM_GETDPISCALEDSIZE						0x02E4		// The headers define it only for a newer Windows than the build targets
+#endif
+
 #define _MAX_WINDOW_CREATION_CALLBACK_FCNS		20
 #define _MAX_VIDMODES							500
 #define _MAX_D3D_MODES_PER_ADAPTER				200
@@ -559,14 +563,17 @@ BOOL fvid_CreateWindow( const FVidWin_t *pWinInfo )
 	for( i=0; i<_nAdapterArrayCount; i++ ) 
 	{
 		pCurAdapterInfo = &_pAdapterArray[i];
-		//R66: "Default" is this port's own sentinel -- main_win.cpp:984 sets
-		//it, and VidMode.cpp can carry a stale name out of the ini -- so it means
-		//"first enumerated adapter", not a name that has to match. Matching it
-		//with strcmp printed an alarming "(1 enumerated)" warning on every
-		//native Windows run while the real failure was CreateDevice below.
+		//R66: "Default" is this port's own sentinel -- main_win.cpp sets it, and
+		//VidMode.cpp can carry a stale name out of the ini -- so it is not a name
+		//that has to match. The ordinal is then the D3D adapter number, where 0
+		//is the main display of Windows.
 		if( pWinInfo->VidDev.szName[0] == 0 || !strcmp( pWinInfo->VidDev.szName, "Default" ) )
 		{
-			break;
+			if( pCurAdapterInfo->nD3DAdapterIndex == pWinInfo->VidDev.nOrdinal )
+			{
+				break;
+			}
+			continue;
 		}
 
 		if( !strcmp( pCurAdapterInfo->VidDev.szName, pWinInfo->VidDev.szName ) ) 
@@ -590,12 +597,12 @@ BOOL fvid_CreateWindow( const FVidWin_t *pWinInfo )
 		// if there is one: with no adapters enumerated _pAdapterArray is NULL and
 		// &_pAdapterArray[0] is NULL, which was then dereferenced a few lines
 		// below. Report it instead of faulting.
-		DEVPRINTF( "fvid_CreateWindow(): adapter '%s' not found (%u enumerated).\n",
-			pWinInfo->VidDev.szName, (unsigned)_nAdapterArrayCount );
 		if( _nAdapterArrayCount == 0 || _pAdapterArray == NULL ) {
 			DEVPRINTF( "fvid_CreateWindow(): no D3D adapters available at all.\n" );
 			return FALSE;
 		}
+		DEVPRINTF( "fvid_CreateWindow(): display %u ('%s') not found (%u enumerated); using the main display instead.\n",
+			(unsigned)pWinInfo->VidDev.nOrdinal, pWinInfo->VidDev.szName, (unsigned)_nAdapterArrayCount );
 		pCurAdapterInfo = &_pAdapterArray[0];
 	}
 
@@ -2709,8 +2716,19 @@ static BOOL _CreateWindow( void )
 	// _WndProc reads the same value, so that only a window with no frame refuses to be moved.
 	_bBorderlessWindow = !( FVid_Mode.nFlags & FVID_MODEFLAG_WINDOWED );
 #if !defined(__APPLE__)
-	_bBorderlessWindow = ( FVid_Mode.nPixelsAcross >= GetSystemMetrics( SM_CXSCREEN ) &&
-						   FVid_Mode.nPixelsDown >= GetSystemMetrics( SM_CYSCREEN ) );
+	MONITORINFO Monitor;
+	Monitor.cbSize = sizeof( Monitor );
+	if( !GetMonitorInfo( FDX8_pD3D->GetAdapterMonitor( _CurAdapterInfo.nD3DAdapterIndex ), &Monitor ) )
+	{
+		DEVPRINTF( "fvid: adapter %u has no monitor.\n", (unsigned)_CurAdapterInfo.nD3DAdapterIndex );
+		return FALSE;
+	}
+	const RECT &Screen = Monitor.rcMonitor;
+	const RECT &WorkArea = Monitor.rcWork;
+	_bBorderlessWindow = ( FVid_Mode.nPixelsAcross >= Screen.right - Screen.left &&
+						   FVid_Mode.nPixelsDown >= Screen.bottom - Screen.top );
+#else
+	const RECT Screen = { 0, 0, GetSystemMetrics( SM_CXSCREEN ), GetSystemMetrics( SM_CYSCREEN ) };
 #endif
 	const BOOL bBorderless = _bBorderlessWindow;
 
@@ -2739,16 +2757,8 @@ static BOOL _CreateWindow( void )
 		int nWindowX = CW_USEDEFAULT;
 		int nWindowY = CW_USEDEFAULT;
 #if !defined(__APPLE__)
-		RECT WorkArea;
-		if( !bBorderless && SystemParametersInfo( SPI_GETWORKAREA, 0, &WorkArea, 0 ) )
-		{
-			nWindowX = WorkArea.left + FMATH_MAX( 0, ( ( WorkArea.right - WorkArea.left ) - ( Rect.right - Rect.left ) ) / 2 );
-			nWindowY = WorkArea.top + FMATH_MAX( 0, ( ( WorkArea.bottom - WorkArea.top ) - ( Rect.bottom - Rect.top ) ) / 2 );
-			DEVPRINTF( "fvid: window with a title bar at %d,%d sized %dx%d (picture %ux%u, work area %dx%d).\n",
-				nWindowX, nWindowY, (int)( Rect.right - Rect.left ), (int)( Rect.bottom - Rect.top ),
-				(unsigned)FVid_Mode.nPixelsAcross, (unsigned)FVid_Mode.nPixelsDown,
-				(int)( WorkArea.right - WorkArea.left ), (int)( WorkArea.bottom - WorkArea.top ) );
-		}
+		nWindowX = WorkArea.left;
+		nWindowY = WorkArea.top;
 #endif
 
 #ifdef _UNICODE
@@ -2759,6 +2769,26 @@ static BOOL _CreateWindow( void )
 #else
 		_hWnd = CreateWindow( _WINDOW_CLASS_NAME, FVid_Win.szWindowTitle, nWindowStyle, nWindowX, nWindowY,
 							  (Rect.right-Rect.left), (Rect.bottom-Rect.top), 0L, NULL, FVid_Win.hInstance, 0L );
+#endif
+
+#if !defined(__APPLE__)
+		if( !bBorderless )
+		{
+			// AdjustWindowRect counts in the title bar of the main display. Another display can have another
+			// scaling, so the frame is measured on the window itself.
+			RECT Client;
+			GetWindowRect( _hWnd, &Rect );
+			GetClientRect( _hWnd, &Client );
+			const int nWindowWidth = ( Rect.right - Rect.left ) - Client.right + FVid_Mode.nPixelsAcross;
+			const int nWindowHeight = ( Rect.bottom - Rect.top ) - Client.bottom + FVid_Mode.nPixelsDown;
+			nWindowX += FMATH_MAX( 0, ( ( WorkArea.right - WorkArea.left ) - nWindowWidth ) / 2 );
+			nWindowY += FMATH_MAX( 0, ( ( WorkArea.bottom - WorkArea.top ) - nWindowHeight ) / 2 );
+			SetWindowPos( _hWnd, NULL, nWindowX, nWindowY, nWindowWidth, nWindowHeight, SWP_NOZORDER );
+			DEVPRINTF( "fvid: window with a title bar at %d,%d sized %dx%d (picture %ux%u, work area %dx%d).\n",
+				nWindowX, nWindowY, nWindowWidth, nWindowHeight,
+				(unsigned)FVid_Mode.nPixelsAcross, (unsigned)FVid_Mode.nPixelsDown,
+				(int)( WorkArea.right - WorkArea.left ), (int)( WorkArea.bottom - WorkArea.top ) );
+		}
 #endif
 	} 
 	else 
@@ -2785,15 +2815,14 @@ static BOOL _CreateWindow( void )
 		}
 	}
 
-	// The window with no frame covers the desktop from its origin. The device presents windowed (Windowed=TRUE
+	// The window with no frame covers the display of the adapter. The device presents windowed (Windowed=TRUE
 	// below), so this window is the screen.
 	if( bBorderless )
 	{
-		SetWindowPos( _hWnd, HWND_TOP, 0, 0,
-			GetSystemMetrics( SM_CXSCREEN ), GetSystemMetrics( SM_CYSCREEN ),
-			SWP_SHOWWINDOW );
-		DEVPRINTF( "fvid: window with no frame pinned to 0,0 sized %dx%d (backbuffer %ux%u, windowed present).\n",
-			GetSystemMetrics( SM_CXSCREEN ), GetSystemMetrics( SM_CYSCREEN ),
+		SetWindowPos( _hWnd, HWND_TOP, Screen.left, Screen.top,
+			Screen.right - Screen.left, Screen.bottom - Screen.top, SWP_SHOWWINDOW );
+		DEVPRINTF( "fvid: window with no frame pinned to %d,%d sized %dx%d (backbuffer %ux%u, windowed present).\n",
+			(int)Screen.left, (int)Screen.top, (int)( Screen.right - Screen.left ), (int)( Screen.bottom - Screen.top ),
 			(unsigned)FVid_Mode.nPixelsAcross, (unsigned)FVid_Mode.nPixelsDown );
 	}
 
@@ -3398,6 +3427,37 @@ static LRESULT CALLBACK _WndProc( HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM lP
 			_bMinimized = FALSE;
 		}
 		break;
+
+#if !defined(__APPLE__)
+	// A display with another scaling gives the window a title bar of another size. These two keep the picture at
+	// its size in pixels when the user moves the window there.
+	case WM_GETDPISCALEDSIZE:
+		if( !_bBorderlessWindow )
+		{
+			typedef BOOL ( WINAPI *_AdjustForDpi_t )( LPRECT, DWORD, BOOL, DWORD, UINT );
+			const _AdjustForDpi_t pAdjustForDpi =
+				(_AdjustForDpi_t)(void *)GetProcAddress( GetModuleHandleA( "user32.dll" ), "AdjustWindowRectExForDpi" );
+			RECT Rect = { 0, 0, FVid_Mode.nPixelsAcross, FVid_Mode.nPixelsDown };
+			if( pAdjustForDpi && pAdjustForDpi( &Rect, GetWindowLong( hWnd, GWL_STYLE ), FALSE, 0, (UINT)wParam ) )
+			{
+				SIZE *pSize = (SIZE *)lParam;
+				pSize->cx = Rect.right - Rect.left;
+				pSize->cy = Rect.bottom - Rect.top;
+				return TRUE;
+			}
+		}
+		break;
+
+	case WM_DPICHANGED:
+		if( !_bBorderlessWindow )
+		{
+			const RECT *pRect = (const RECT *)lParam;
+			SetWindowPos( hWnd, NULL, pRect->left, pRect->top, pRect->right - pRect->left, pRect->bottom - pRect->top,
+				SWP_NOZORDER | SWP_NOACTIVATE );
+			return 0;
+		}
+		break;
+#endif
 
 	case WM_SETCURSOR:
 		// Turn off Windows cursor in fullscreen mode...
