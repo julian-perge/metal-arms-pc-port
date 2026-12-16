@@ -1519,6 +1519,16 @@ void fpadio_Uninstall( void )
 		}
 	}
 
+	// A pad keeps its last rumble value after the game has ended.
+	_XInputVibration_t oStop = { 0, 0 };
+	for( u32 uSlot = 0; _pfnXInputSetState && ( uSlot < FPADIO_MAX_DEVICES ); ++uSlot )
+	{
+		if( _abXInputPrevConnected[ uSlot ] )
+		{
+			_pfnXInputSetState( uSlot, &oStop );
+		}
+	}
+
 	FDX8_SAFE_RELEASE( _pDInput );
 	_XInputUnload();
 
