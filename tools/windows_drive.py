@@ -74,27 +74,11 @@ def say(text: str) -> None:
     print(text, flush=True)
 
 
-def put(path: Path, text: str) -> None:
-    """Replaces a file in one step. Windows refuses that while the game has the file open."""
-    tmp = Path(str(path) + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    end = time.monotonic() + PUT_WAIT_SECONDS
-    while True:
-        try:
-            tmp.replace(path)
-            return
-        except PermissionError:
-            if time.monotonic() > end:
-                raise
-            time.sleep(0.01)
-
-
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS = 9
 PROCESS_SET_QUOTA_AND_TERMINATE = 0x0100 | 0x0001
 LAUNCH_LIMIT_SECONDS = 300
 LEVEL_LIMIT_SECONDS = 600  # more than the sum of the waits of the level mode
-PUT_WAIT_SECONDS = 5
 START_WAIT_SECONDS = 90
 STOP_WAIT_SECONDS = 20
 GONE_WAIT_SECONDS = 10
@@ -205,7 +189,7 @@ def launcher(args: argparse.Namespace) -> int:
         with (stage / "launcher.log").open("a", encoding="utf-8") as out:
             out.write(f"{text}\n")
 
-    put(stage / "launcher-pid.txt", str(os.getpid()))
+    macos_drive.put(stage / "launcher-pid.txt", str(os.getpid()))
     env = {**os.environ, **json.loads((stage / "launch-env.json").read_text(encoding="utf-8"))}
     job = None
     try:
@@ -222,7 +206,7 @@ def launcher(args: argparse.Namespace) -> int:
             stderr=subprocess.STDOUT,
         )
         cleanup.callback(
-            lambda: put(
+            lambda: macos_drive.put(
                 stage / "exit.json",
                 json.dumps({"pid": proc.pid, "returncode": proc.returncode, **outcome}),
             )
@@ -235,7 +219,7 @@ def launcher(args: argparse.Namespace) -> int:
                 note("job object assign: ok")
             except OSError as err:
                 note(f"job object assign failed: {err}")
-        put(stage / "pid.txt", str(proc.pid))
+        macos_drive.put(stage / "pid.txt", str(proc.pid))
         outcome["reason"] = "game ended"
         end = time.monotonic() + args.limit
         while proc.poll() is None:
@@ -338,7 +322,7 @@ class DesktopTask:
         return self.pid or (self.exit or {}).get("pid")
 
     def ask_launcher_to_stop(self) -> None:
-        put(self.stage / "stop.txt", "stop")
+        macos_drive.put(self.stage / "stop.txt", "stop")
         end = time.monotonic() + STOP_WAIT_SECONDS
         while self.poll() is None and time.monotonic() < end:
             time.sleep(0.2)
@@ -457,17 +441,6 @@ class Game:
         return None
 
 
-class ScriptPad:
-    def __init__(self, path: Path) -> None:
-        self.path = path
-        self.seq = 0
-        put(self.path, "0 NONE\n")
-
-    def press(self, token: str) -> None:
-        self.seq += 1
-        put(self.path, f"{self.seq} {token}\n")
-
-
 def compare(frame: str | Path, reference: str | Path, heat: str | Path | None) -> float | None:
     """Returns differing_ratio of the crop box of two pictures, or None when shots-compare fails."""
     tool = shutil.which("shots-compare") or next(
@@ -526,7 +499,7 @@ def title(args: argparse.Namespace) -> int:
     if not REFERENCE.is_file():
         say(f"FAIL: the reference picture {REFERENCE} is missing")
         return 1
-    pad = ScriptPad(Path(args.stage).resolve().parent / "title-windows-pad.txt")
+    pad = macos_drive.ScriptPad(Path(args.stage).resolve().parent / "title-windows-pad.txt")
     game = Game(args.bin, args.stage, {"MA_PAD_SCRIPT": str(pad.path)})
     with game.proc:
         result = run_title(game, pad, evidence)
@@ -537,7 +510,7 @@ def level(args: argparse.Namespace) -> int:
     evidence, stage = Path(args.evidence), Path(args.stage).resolve()
     log_name, frame_name = f"{stage.name}.log", f"{stage.name}.png"
     macos_drive.drop_old(args.evidence, [log_name, frame_name])
-    pad = ScriptPad(stage.parent / f"{stage.name}-pad.txt")
+    pad = macos_drive.ScriptPad(stage.parent / f"{stage.name}-pad.txt")
     # A virtual pad at rest takes the place of a real pad on port 0, so only the script gives input.
     rest = macos_drive.VirtualPad(stage.parent / f"{stage.name}-virtual-pad.txt")
     env = {"MA_PAD_SCRIPT": str(pad.path), "MA_VIRTUAL_PAD": str(rest.path)}
@@ -547,7 +520,7 @@ def level(args: argparse.Namespace) -> int:
     return max(result, scan_log(game, evidence, log_name))
 
 
-def run_level(game: Game, pad: ScriptPad, png: Path) -> int:
+def run_level(game: Game, pad: macos_drive.ScriptPad, png: Path) -> int:
     game.proc.start()
     loaded = macos_drive.to_level(game, pad)
     if loaded is None or not macos_drive.skip_cutscene(game, pad):
@@ -586,7 +559,7 @@ def scan_log(game: Game, evidence: Path, name: str = LOG_FILE) -> int:
     return 0
 
 
-def run_title(game: Game, pad: ScriptPad, evidence: Path) -> int:
+def run_title(game: Game, pad: macos_drive.ScriptPad, evidence: Path) -> int:
     game.proc.start()
     mark = game.wait(
         lambda: SCREEN_RE.search(game.text()),
