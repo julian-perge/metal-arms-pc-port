@@ -89,9 +89,10 @@ if(MA_MACOS)
 else()
   add_compile_options(-fpermissive)   # 2003 MSVC code; downgrade what we can
   # The code was written for MSVC, which has no strict aliasing rule, and it uses values through pointers
-  # of another type in many places (-Wstrict-aliasing=2 lists them). One such write crashed the exe that
-  # GCC 16 builds at -O2 or -O3 while the first world loads. It is fixed in fworld_CreateGameObjects, and
-  # WEDMmines01 loads without this flag, but no GCC 16 exe without it was tested beyond that level.
+  # of another type in many places. -Wstrict-aliasing=2 lists them, but only without this flag. One such
+  # write crashed the exe that GCC 16 builds at -O2 or -O3 while the first world loads. It is fixed in
+  # fworld_CreateGameObjects, and WEDMmines01 loads without this flag, but no GCC 16 exe without it was
+  # tested beyond that level.
   add_compile_options(-fno-strict-aliasing)
 endif()
 add_compile_options(
