@@ -3,6 +3,7 @@
 # build/windows/ma_win.exe in an MSYS2 shell on Windows (docs/building.md).
 #
 #   ./build.sh
+#   ./build.sh <target>...    builds other targets of CMakeLists.txt on Windows, such as pad_check
 #
 # macOS needs Apple clang, and from Homebrew: cmake ninja meson glslang sdl3 vulkan-headers
 # vulkan-loader molten-vk. The first run downloads and builds DXVK (tools/macos_dxvk.sh).
@@ -27,13 +28,13 @@ build_windows() {
     run cmake -S . -B "$build" -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo \
         -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-mingw-i686.cmake -DMA_TOOLS="$(cygpath -m /mingw32)" \
         -DCMAKE_C_FLAGS=-w -DCMAKE_CXX_FLAGS=-w  # the 2003 code gives 1 MB of warnings
-    run cmake --build "$build" --target ma_win
-    file "$build/ma_win.exe"
+    run cmake --build "$build" --target "${@:-ma_win}"
+    [ "$#" -gt 0 ] || file "$build/ma_win.exe"
 }
 
 case "$(uname -s) $(uname -m)" in
     "Darwin arm64") ;;
-    MINGW*|MSYS*) build_windows; exit ;;
+    MINGW*|MSYS*) build_windows "$@"; exit ;;
     *)
         echo "build.sh runs on an Apple Silicon Mac and in MSYS2 on Windows. This host is $(uname -s) $(uname -m)." >&2
         exit 1

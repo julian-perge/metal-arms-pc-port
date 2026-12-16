@@ -155,6 +155,13 @@ static BOOL _XInputLoad( void )
 		return TRUE;
 	}
 
+	// Test hook: DirectInput reads every pad, as on a computer with no XInput DLL.
+	if( getenv( "MA_NO_XINPUT" ) )
+	{
+		DEVPRINTF( "[ma] fpadio: MA_NO_XINPUT is set; DirectInput/keyboard only.\n" );
+		return FALSE;
+	}
+
 	for( uIndex = 0; uIndex < ( sizeof( _apszModules ) / sizeof( _apszModules[ 0 ] ) ); ++uIndex )
 	{
 		_hXInputModule = LoadLibraryA( _apszModules[ uIndex ] );
