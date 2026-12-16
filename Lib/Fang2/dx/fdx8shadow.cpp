@@ -121,10 +121,6 @@ typedef struct
 } Shadow_Light_t;
 
 CFTexInst *_pShadowBuffers[NUM_SHADOW_BUFFERS];
-//Store DX interfaces so I can directly release them
-LPDIRECT3DTEXTURE8 _pDXTexResource[NUM_SHADOW_BUFFERS];
-LPDIRECT3DSURFACE8 _pDXSurfResource[3];
-//
 Shadow_Buffer_Data_t aShadowData[NUM_SHADOW_BUFFERS];
 Shadow_Buffer_Data_t aShadowLOD[100];
 Shadow_Light_t _aShadowSubmit[100];
@@ -445,87 +441,23 @@ void fshadow_CreateShadowBuffers()
 {
 	int i, n=0;
 	char szName[16];
-	FTexData_t *pTexDef;
 
-	ftex_CreateSharedDepthBuffer(16, 256, 256);
 	for (i=0; i<NUM_512; i++, n++)
 	{
 		sprintf(szName, "SBuf_%d", n);
 		_pShadowBuffers[n] = ftex_CreateRenderTarget_FullScreen(FTEX_RENDERTARGET_FMT_C16_D16, szName, FALSE, FRES_NULLHANDLE, NULL, 256, 256, FTEX_2D, FALSE);
-         
-		_pShadowBuffers[n]->SetFlag(CFTexInst::FLAG_NORELEASE);
-
-		if (!_pShadowBuffers[n]) return;
-
-		//Store DX interfaces so I can release them later.
-		pTexDef = _pShadowBuffers[n]->GetTexDef()->pTexData;
-		_pDXTexResource[n] = pTexDef->pD3DTexture;
-
-		if (i == 0)
-		{
-			_pDXSurfResource[0] = pTexDef->pD3DDepthStencil;
-		}
 	}
 
-	ftex_CreateSharedDepthBuffer(16, 256, 256);
 	for (i=0; i<NUM_256; i++, n++)
 	{
 		sprintf(szName, "SBuf_%d", n);
 		_pShadowBuffers[n] = ftex_CreateRenderTarget_FullScreen(FTEX_RENDERTARGET_FMT_C16_D16, szName, FALSE, FRES_NULLHANDLE, NULL, 256, 256, FTEX_2D, FALSE);
-
-		_pShadowBuffers[n]->SetFlag(CFTexInst::FLAG_NORELEASE);
-
-		//Store DX interfaces so I can release them later.
-		pTexDef = _pShadowBuffers[n]->GetTexDef()->pTexData;
-		_pDXTexResource[n] = pTexDef->pD3DTexture;
-
-		if (i == 0)
-		{
-			_pDXSurfResource[1] = pTexDef->pD3DDepthStencil;
-		}
 	}
 	
-	ftex_CreateSharedDepthBuffer(16, 128, 128);
 	for (i=0; i<NUM_128; i++, n++)
 	{
 		sprintf(szName, "SBuf_%d", n);
 		_pShadowBuffers[n] = ftex_CreateRenderTarget_FullScreen(FTEX_RENDERTARGET_FMT_C16_D16, szName, FALSE, FRES_NULLHANDLE, NULL, 128, 128, FTEX_2D, FALSE);
-
-		_pShadowBuffers[n]->SetFlag(CFTexInst::FLAG_NORELEASE);
-
-		//Store DX interfaces so I can release them later.
-		pTexDef = _pShadowBuffers[n]->GetTexDef()->pTexData;
-		_pDXTexResource[n] = pTexDef->pD3DTexture;
-
-		if (i == 0)
-		{
-			_pDXSurfResource[2] = pTexDef->pD3DDepthStencil;
-		}
-	}
-
-	ftex_ClearSharedDepthBuffer();
-}
-
-void fshadow_DeleteShadowBuffers()
-{
-	s32 i, n=0;
-	if (!_pShadowBuffers[n]) return;
-
-	//Release DX interfaces, application memory is taken care of by the heap system.
-	for (i=0; i<NUM_SHADOW_BUFFERS; i++)
-	{
-		if (_pDXTexResource[i])
-		{
-			_pDXTexResource[i]->Release();
-		}
-	}
-
-	for (i=0; i<3; i++)
-	{
-		if (_pDXSurfResource[i])
-		{
-			_pDXSurfResource[i]->Release();
-		}
 	}
 }
 
@@ -1416,7 +1348,6 @@ static BOOL _WindowCreatedCallback( FDX8VidEvent_e nEvent ) {
 	case FDX8VID_EVENT_WINDOW_DESTROYED:
 		_bWindowCreated = FALSE;
 
-		fshadow_DeleteShadowBuffers();
 		fworld_UnregisterWorldCallbackFunction( FShadow_WorldCallbackFunc );
 		break;
 

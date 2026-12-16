@@ -335,6 +335,7 @@ inline int ma_swprintf(ma_WBuf d, ma_CWStr f, ...) { va_list a; va_start(a, f); 
 #define MB_OK 0x0
 #define MB_OKCANCEL 0x1
 #define MB_YESNO 0x4
+#define MB_RETRYCANCEL 0x5
 #define MB_ICONERROR 0x10
 #define MB_ICONSTOP 0x10
 #define MB_ICONHAND 0x10
@@ -347,6 +348,7 @@ inline int ma_swprintf(ma_WBuf d, ma_CWStr f, ...) { va_list a; va_start(a, f); 
 #define MB_TASKMODAL 0x2000
 #define IDOK 1
 #define IDCANCEL 2
+#define IDRETRY 4
 #define IDYES 6
 #define IDNO 7
 
