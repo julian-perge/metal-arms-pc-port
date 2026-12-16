@@ -16,6 +16,8 @@
 #include <cstring>
 #include <mutex>
 #include <string>
+#include <utility>
+#include <vector>
 
 #if !defined(__APPLE__)
 #include <windows.h>
@@ -127,6 +129,15 @@ void _FrameBoundary( void ) {
 	wpr_system_nDrawnMode = -1;
 }
 
+void _DeliverFrame( const u8 *pBGRA, s32 nPitch, u32 nWidth, u32 nHeight ) {
+	const size_t nRowBytes = static_cast<size_t>( nWidth ) * 4;
+	std::vector<unsigned char> aPixels( nRowBytes * nHeight );
+	for( u32 i = 0; i < nHeight; ++i ) {
+		memcpy( &aPixels[ i * nRowBytes ], pBGRA + static_cast<ptrdiff_t>( i ) * nPitch, nRowBytes );
+	}
+	bridge::DeliverFrame( std::move( aPixels ), nWidth, nHeight );
+}
+
 }  // namespace
 
 void ma_bridge_Start( const char *pszLogPath ) {
@@ -139,6 +150,8 @@ void ma_bridge_Start( const char *pszLogPath ) {
 	const bool bStarted = bridge::Start( oConfig );
 	if( bStarted ) {
 		FVid_pfnFrameBoundary = _FrameBoundary;
+		FVid_pfnFrameWanted = bridge::FrameWanted;
+		FVid_pfnDeliverFrame = _DeliverFrame;
 		FPadio_pfnOverlaySample = _OverlayPad;
 	}
 	const char *pszResult = bStarted ? "[ma] bridge: listening for xbe-drive\n" : "[ma] bridge: could not start\n";

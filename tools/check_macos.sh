@@ -68,7 +68,7 @@ need_binary() {
 need_data() {
     [ -f "$MST" ] || fail "$MST is missing (extract your own disc into assets/)"
     pass "$MST is present"
-    python3 tools/check_mst.py "$MST" || fail "the engine would not accept $MST"
+    uv run --quiet --script tools/check_mst.py "$MST" || fail "the engine would not accept $MST"
 }
 
 check_build() {
@@ -88,8 +88,8 @@ run_driver() {
     local mode="$1"
     need_macos
     need_binary
+    command -v uv >/dev/null 2>&1 || fail "uv is not installed (the Python tools run through uv)"
     need_data
-    command -v uv >/dev/null 2>&1 || fail "uv is not installed (tools/macos_drive.py runs through uv)"
     mkdir -p "$EVIDENCE"
     uv run --quiet --script tools/macos_drive.py "$mode" --bin "$BIN" --stage "build/check/$mode" --evidence "$EVIDENCE"
     local rc=$?
