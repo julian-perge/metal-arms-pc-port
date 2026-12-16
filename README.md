@@ -330,6 +330,12 @@ canvas centred on screen.
   pad attached at start gets port 0, which also reads the keyboard. Without one,
   the first DirectInput controller gets port 0. Layout matches the retail Xbox pad
   (stick move/look, triggers fire/aim, Black/White quick-select, etc.).
+  DirectInput pads number their buttons in different orders, so the game has a
+  table of about 870 pads (PlayStation, Switch Pro and others, from the
+  [SDL game controller database](https://github.com/mdqinc/SDL_GameControllerDB)).
+  A pad that is not in the table gets the most common layout. If a button is
+  wrong, run `tools/pad_check.sh` (MSYS2, see [docs/building.md](docs/building.md))
+  and report what it prints.
 - **Keyboard and mouse:** gameplay reads the same action layer, with mouse
   look built in - there is no separate keyboard/mouse consumer path.
 - Keyboard overrides per mapping go through `[KEYMAP]` (key names like `Tab`,
