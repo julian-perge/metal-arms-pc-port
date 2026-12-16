@@ -247,9 +247,11 @@ the state in the file takes the place of the pad of port 0; and
 `MA_CAPTURE_DIR` writes no picture while MSAA is on, because a multisampled
 back buffer cannot be read.
 
-`tools/check_windows_build.sh` cross-compiles `ma_win.exe` on the Mac with
-mingw-w64. It proves that the Windows build still compiles and links. It does
-not run the exe.
+`tools/check_windows_build.sh` cross-compiles `ma_win.exe` with mingw-w64, on the
+Mac or in MSYS2 on the Windows PC. It builds two of them, with no optimization in
+`build/check-windows` and as `RelWithDebInfo`, the build type of a release, in
+`build/check-windows-release`. It fails when one of them does not compile and link.
+It does not run them.
 
 `tools/check_windows_title.sh` runs in MSYS2 bash on the Windows PC, after the
 build script. It starts `build/check-windows/ma_win.exe` in the `play` launch
