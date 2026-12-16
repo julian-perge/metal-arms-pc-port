@@ -36,7 +36,8 @@ CONTROLS = (
 )
 STICKS = ("leftx", "lefty", "rightx", "righty")
 
-# The layouts for a pad that is not in the table, in the notation of the database.
+# The layouts for a pad that is not in the table, in the notation of the database. Here the number
+# of an axis is its place in DIJOYSTATE2: a0 X, a1 Y, a2 Z, a3 Rx, a4 Ry, a5 Rz.
 _HAT = "dpup:h0.1,dpright:h0.2,dpdown:h0.4,dpleft:h0.8,leftx:a0,lefty:a1"
 _XBOX = (
     "a:b0,b:b1,x:b2,y:b3,leftshoulder:b4,rightshoulder:b5,back:b6,start:b7,leftstick:b8,"
@@ -44,13 +45,12 @@ _XBOX = (
 )
 _COMMON = (
     "a:b1,b:b2,x:b0,y:b3,leftshoulder:b4,rightshoulder:b5,lefttrigger:b6,righttrigger:b7,"
-    "back:b8,start:b9,leftstick:b10,rightstick:b11,rightx:a2"
+    "back:b8,start:b9,leftstick:b10,rightstick:b11"
 )
 LAYOUTS = {
     "PadMap_auXbox": f"{_HAT},{_XBOX}",
-    "PadMap_auFourAxes": f"{_HAT},{_COMMON},righty:a3",
-    "PadMap_auFiveAxes": f"{_HAT},{_COMMON},righty:a4",
-    "PadMap_auSixAxes": f"{_HAT},{_COMMON},righty:a5",
+    "PadMap_auCommon": f"{_HAT},{_COMMON},rightx:a2,righty:a5",
+    "PadMap_auRotation": f"{_HAT},{_COMMON},rightx:a3,righty:a4",
 }
 
 # Many brands sell a pad with this chip, and the database has no Windows row for it. Source:
@@ -70,8 +70,9 @@ TOP = f"""// Written by tools/pad_map.py. Do not edit.
 // {REPO}/blob/{COMMIT}
 //
 // Each row has one byte for each control, in the order of _aoPadControls in fdx8padio.cpp. 0 means
-// that the pad does not have the control. An axis number counts only the axes that the pad has, in
-// the order of DIJOYSTATE2.
+// that the pad does not have the control. In a row of the table an axis number counts the axes that
+// the pad lists, in the order of DIJOYSTATE2. In the layouts before the table it is the place in
+// DIJOYSTATE2.
 
 #ifndef _FDX8PADMAP_H_
 #define _FDX8PADMAP_H_ 1
