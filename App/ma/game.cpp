@@ -30,7 +30,6 @@
 #include "FScriptSystem.h"
 #include "FScalarObj.h"
 #include "floop.h"
-#include "fstringtable.h"
 #include "fxfm.h"
 #include "ffile.h"
 #include "fvid.h"
@@ -208,8 +207,8 @@ static BOOL8 _bGameUnloadedNeeded = FALSE;// prevents game_unload from being cal
 static BOOL8 _bAllowCutSceneSkip;
 static BOOL8 _bCompletedLevel;
 static ControlMode_e _aeControlMode[MAX_PLAYERS];
-static CFStringTable *_pCutSceneTable = NULL;
-static cchar *_pszCurCutSceneName = NULL;
+static f32 _fLetterboxSecs;
+static f32 _fFrameRateCapBeforeSkip;
 static const GameInitInfo_t *_pCurrentGameInit=NULL;
 static FResFrame_t _hResFrame;
 static ListenerOrientationCallback_t *_pListenerCallback = NULL;
@@ -275,12 +274,6 @@ BOOL game_InitSystem( void ) {
 	}
 
 	Game_bCameraPOVVisibility = FALSE;
-
-	_pCutSceneTable = CFStringTable::CreateTable("cutscene names");
-	if( _pCutSceneTable == NULL ) {
-		DEVPRINTF( "game_InitSystem(): Could not create string table for cutscene names.\n" );
-		return FALSE;
-	}
 
 	MultiplayerMgr.InitSystem();
 
@@ -561,16 +554,6 @@ GameTypes_e game_GetCurrentType( void ) {
 	return GAME_TYPES_ADVENTURE;
 }
 
-BOOL game_IsCurrentGameAReplay( void ) {
-
-	GameTypes_e nGameType = game_GetCurrentType();
-	if( nGameType == GAME_TYPES_REPLAY_LEVEL ||
-		nGameType == GAME_TYPES_DEVELOPMENT ) {
-		return TRUE;
-	}
-	return FALSE;
-}
-
 //-----------------------------------------------------------------------------
 // game_ControlModeWork is called once per game loop. We check for control'
 // mode transitions for every active player.
@@ -649,26 +632,24 @@ void game_ControlModeWork() {
 		///////////////////////////////////////////////////////////////////////////////////////////////////
 		case CONTROLMODE_LETTERBOX:
 			// We get into this mode through game_EnterLetterBox().
-			if( Gamepad_aapSample[nControlIndex][GAMEPAD_MAIN_PAUSE]->uLatches & GAMEPAD_BUTTON_1ST_PRESS_MASK ) {
-				// the start button was pressed...should we abort the cutscene?
-				if( _bAllowCutSceneSkip ) {
-					if( (_pszCurCutSceneName == NULL) || game_IsCurrentGameAReplay() ||
-						(_pCutSceneTable->FindString( _pszCurCutSceneName ) != NULL) ) {
-						// The cutscene name was not found in the table or none was specified, so we'll let them skip it.
-						gameloop_SetDrawEnabled( FALSE );
-						gameloop_SetSwapEnabled( FALSE );
-						floop_SetTimeScale( 10.0f );
-	//					floop_EnableFixedLoopTimeMode(TRUE);
-	//					floop_SetTargetFramesPerSec(4.0f);
-	//					gameloop_SetFrameTimeOverride(FALSE);
+			_fLetterboxSecs += FLoop_fRealPreviousLoopSecs;
 
-						_aeControlMode[nPlayer] = CONTROLMODE_LETTERBOXFF;
+			if( _bAllowCutSceneSkip && gamepad_TakeSkipPress( nControlIndex, _fLetterboxSecs ) ) {
+				DEVPRINTF( "[ma] letterbox: skip\n" );
+				gameloop_SetDrawEnabled( FALSE );
+				gameloop_SetSwapEnabled( FALSE );
 
-						CHud2 *pHud2 = CHud2::GetCurrentHud();
-						if( pHud2->Transmission_GetAbortWithCutSceneFlag() ) {
-							pHud2->TransmissionMsg_Stop( FALSE );
-						}
-					}
+				// Play on in the steps of a game at 60 fps, up to 600 of them a second. Longer steps leave the bots
+				// somewhere else, and in much shorter ones they lose the ground.
+				gameloop_SetFrameTimeOverride( FALSE );
+				floop_EnableFixedLoopTimeMode( TRUE );
+				_fFrameRateCapBeforeSkip = floop_SetFrameRateCap( 600.0f );
+
+				_aeControlMode[nPlayer] = CONTROLMODE_LETTERBOXFF;
+
+				CHud2 *pHud2 = CHud2::GetCurrentHud();
+				if( pHud2->Transmission_GetAbortWithCutSceneFlag() ) {
+					pHud2->TransmissionMsg_Stop( FALSE );
 				}
 			}
 			// Going from this mode back to NORMAL is through game_LeaveLetterBox.
@@ -677,6 +658,9 @@ void game_ControlModeWork() {
 		///////////////////////////////////////////////////////////////////////////////////////////////////	
 		case CONTROLMODE_LETTERBOXFF:
 			// We get out of this mode through game_LeaveLetterBox().
+			// Only a draw finds the volumes around the camera, and AI and entities work only in those. So draw one
+			// step in ten, which is never swapped to the screen.
+			gameloop_SetDrawEnabled( ( FVid_nFrameCounter % 10 ) == 0 );
 			break;
 	
 		///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1249,7 +1233,7 @@ BOOL game_Draw( void ) {
 }
 
 
-BOOL game_BeginCutScene( cchar *pszCutSceneTitle, BOOL bImmediate )
+BOOL game_BeginCutScene( BOOL bImmediate )
 {
 	CPlayer::m_pCurrent->DisableEntityControl();
 	CAIBrain* pBrain = Player_aPlayer[0].m_pEntityCurrent->AIBrain();
@@ -1261,14 +1245,7 @@ BOOL game_BeginCutScene( cchar *pszCutSceneTitle, BOOL bImmediate )
 	ai_NotifyCutSceneBegin();
 	CBot::DisableBotDamageGlobally();
 	CBot::SetCutscenePlaying( TRUE );
-	if (fclib_strlen(pszCutSceneTitle) > 1)
-	{
-		return game_EnterLetterbox(pszCutSceneTitle, bImmediate);
-	}
-	else
-	{
-		return game_EnterLetterbox(NULL, bImmediate);
-	}
+	return game_EnterLetterbox(bImmediate);
 }
 
 BOOL game_EndCutScene( BOOL bImmediate )
@@ -1287,19 +1264,34 @@ BOOL game_EndCutScene( BOOL bImmediate )
 }
 
 
-BOOL game_EnterLetterbox( cchar *pszCutSceneName/*=NULL*/, BOOL bImmediate/*=FALSE*/, BOOL bAllowMovieSkip/*=TRUE*/ ) {
+BOOL game_EnterLetterbox( BOOL bImmediate/*=FALSE*/, BOOL bAllowMovieSkip/*=TRUE*/ ) {
 
 	if( _aeControlMode[CPlayer::m_nCurrent] != CONTROLMODE_NORMAL ) {
 		return FALSE;
 	}
 
 	letterbox_SlideOn( bImmediate );
-	_pszCurCutSceneName = gstring_Main.AddString( pszCutSceneName );
 	_bAllowCutSceneSkip = bAllowMovieSkip;
+	_fLetterboxSecs = 0.0f;
 
 	_aeControlMode[CPlayer::m_nCurrent] = CONTROLMODE_LETTERBOX;
+	DEVPRINTF( "[ma] letterbox: start\n" );
 
 	return TRUE;
+}
+
+
+void game_StopLetterboxSkip( void ) {
+
+	if( _aeControlMode[CPlayer::m_nCurrent] != CONTROLMODE_LETTERBOXFF ) {
+		return;
+	}
+
+	floop_EnableFixedLoopTimeMode( FALSE );
+	gameloop_SetFrameTimeOverride( TRUE );
+	floop_SetFrameRateCap( _fFrameRateCapBeforeSkip );
+
+	_aeControlMode[CPlayer::m_nCurrent] = CONTROLMODE_LETTERBOX;
 }
 
 
@@ -1309,13 +1301,14 @@ BOOL game_LeaveLetterbox( BOOL bImmediate ) {
 		return FALSE;
 	}
 
-	_pCutSceneTable->AddString( _pszCurCutSceneName, TRUE );
+	game_StopLetterboxSkip();
 	letterbox_SlideOff( bImmediate );
 	floop_SetTimeScale( 1.0f );
 	gameloop_SetDrawEnabled( TRUE );
 	gameloop_SetSwapEnabled( TRUE );
 	
 	_aeControlMode[CPlayer::m_nCurrent] = CONTROLMODE_NORMAL;
+	DEVPRINTF( "[ma] letterbox: end\n" );
 
 	return TRUE;
 }
@@ -2708,7 +2701,7 @@ BOOL game_InitLocalizedResources( void ) {
 	fang_MemZero( &oAudioInit, sizeof( oAudioInit ) );
 
 	oAudioInit.uMaxListeners      = MAX_PLAYERS;
-	oAudioInit.uMaxEmitters       = 80;
+	oAudioInit.uMaxEmitters       = 90;
 	oAudioInit.uMaxStreams        = 2;
 	oAudioInit.uMaxBanks          = 24;
 	oAudioInit.uMaxPriorityLevels = 1;

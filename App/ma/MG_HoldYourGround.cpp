@@ -704,7 +704,7 @@ BOOL mg_holdyourground_LevelLoad( LevelEvent_e eEvent ) {
 	_ResetSuckMeterData();
 
 	// start the transmission
-	CHud2::GetCurrentHud()->TransmissionMsg_Start( CHud2::TRANSMISSION_AUTHOR_COLONEL_ALLOY, _pLevelData->hAlloy, 1.0f, FALSE );
+	CHud2::GetCurrentHud()->TransmissionMsg_Start( CHud2::TRANSMISSION_AUTHOR_COLONEL_ALLOY, _pLevelData->hAlloy, 1.0f, TRUE );
 
 	return TRUE;
 
@@ -1477,7 +1477,7 @@ static BOOL _WalkToJumpPoint( void ) {
 		ai_NotifyCutSceneBegin();
 		CBot::DisableBotDamageGlobally();
 		CBot::SetCutscenePlaying( TRUE );
-		game_EnterLetterbox( NULL, TRUE, _pLevelData->bPlayedFirstTime );
+		game_EnterLetterbox( TRUE );
 
 		_pLevelData->fTimer = 0.0f;
 		_pLevelData->nWalkState = _WALK_STATES_WAIT;

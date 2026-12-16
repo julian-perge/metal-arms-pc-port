@@ -233,7 +233,7 @@ launch mode other than `play`.
 The checks use these environment switches: `MA_MUTE=1`, `MA_LOG=<file>`,
 `MA_CAPTURE_DIR=<folder>` with `MA_CAPTURE_EVERY=<frames>`,
 `MA_PAD_SCRIPT=<file>`, `MA_VIRTUAL_PAD=<file>`, `MA_POS_TRACE=1`,
-`MA_GROUND_TRACE=1`, `MA_BOT_TRACE=1`, `MA_CUTSCENE_SKIP=1`, `MA_SOUND_PEAKS=1`,
+`MA_GROUND_TRACE=1`, `MA_BOT_TRACE=1`, `MA_SOUND_PEAKS=1`,
 `MA_SOUND_OUT=<file>`, `MA_LONG_FRAME=<frame>:<ms>`, `MA_LEVEL_WIN=<frame>` and `MA_CSV_DUMP=<file>:<table>`.
 `tools/macos_drive.py` describes each one. `MA_CHECK_SIZE=<width>x<height>` sets the picture size that `tools/check_macos.sh` writes to `user-data/ma_win.ini`. `tools/log_patterns.toml` maps the
 log lines of `MA_POS_TRACE`, `MA_GROUND_TRACE` and `MA_SOUND_PEAKS` to the
@@ -290,7 +290,7 @@ the back buffer. On Windows it ends with an error while MSAA is on.
 | Section | Key | Default | Meaning |
 |---|---|---|---|
 | `[Video]` | `Width` / `Height` / `ColorBits` | 640 / 480 / 32 | Present backbuffer size. The desktop size works too, 4K included, and the launch dialog lists it as "(desktop)". A size that the display cannot show falls back to the desktop size, with a line in the log |
-| `[Video]` | `Fullscreen` | 0 | 1 = fullscreen. On Windows only a picture with the desktop size fills the screen, in a window with no frame. A smaller picture opens in a window with a title bar in the centre of the work area, which can be moved |
+| `[Video]` | `Fullscreen` | 0 | 1 = fullscreen. On Windows only a picture with the desktop size fills the screen, in a window with no frame. A smaller picture opens in a window with a title bar in the centre of the work area, which can be moved, resized and maximized. The picture keeps its resolution and its shape, with black bars where the window has another shape. The game holds the mouse, so press Alt+Tab first to reach the frame of the window |
 | `[Video]` | `Display` | 0 | Windows only. The display that the game uses: 0 = the main display of Windows, 1 = the second one, 2 = the third one, and so on. The launch dialog shows the number and the size of each display. A number that is not there uses the main display, with a line in the log |
 | `[Video]` | `MovieScaling` | `fit` | Bink frame scaler: `fit` (aspect-locked, pillars where needed), `fill`, `stretch` |
 | `[Video]` | `FrameRateCap` | 60 | Highest frame rate while the game does not hold its own rate. `0` = no limit. The game logic was tuned for 60 fps. `tools/check_macos.sh slide` measures how Glitch moves with the cap and without it |
@@ -325,6 +325,11 @@ canvas centred on screen.
   (stick move/look, triggers fire/aim, Black/White quick-select, etc.).
 - **Keyboard and mouse:** gameplay reads the same action layer, with mouse
   look built in - there is no separate keyboard/mouse consumer path.
+- **Skip a movie or a cutscene:** A or Start on the gamepad, or Space, Enter, P or
+  Escape on the keyboard, also the first time it plays. The keys that `[KEYMAP]`
+  gives to `Jump` and `Start` take the place of these keys. A cutscene in a level
+  then runs on at up to ten times the speed, with the picture held, until it ends.
+  In the Spy vs Spy mini game you can skip only the radio talks.
 - Keyboard overrides per mapping go through `[KEYMAP]` (key names like `Tab`,
   `Shift`, `Q`, `E`, ... unknown names fall back to the default binding).
 
