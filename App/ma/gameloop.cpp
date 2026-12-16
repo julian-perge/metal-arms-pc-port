@@ -1009,6 +1009,7 @@ static BOOL _GameMain( BOOL bExitRequest, void *pParameter ) {
 		//   next guy.
 		gameloop_SetDrawEnabled(TRUE);
 		gameloop_SetSwapEnabled(TRUE);
+		game_StopLetterboxSkip();
 
 		// call the init function
 		if( _pFcnNewInit ) {

@@ -28,21 +28,19 @@
 #include "player.h"
 #include "fclib.h"
 #include "game.h"
-#include <stdlib.h>
 
 // cutscene Stats structure
 #define _MAX_MOVIE_CHARS			( 32 )
 
 typedef struct {
 	char szFilename[ _MAX_MOVIE_CHARS ];
-	u32 uNumTimesPlayed;
 } _cutsceneStruct_t;
 
 
 //private variables
 static BOOL _bInitialized = FALSE;
 static BOOL _bStarted;
-static BOOL _bAllowEarlyTermination;
+static f32 _fSecsPlayed;
 static BOOL _hCurrentCutscene;
 
 //controller Mappings
@@ -137,21 +135,12 @@ BOOL cutscene_Start( cutscene_Handle_t hCutscene, f32 fNormalizedVolume ){
 
 	_cutsceneStruct_t *pCutsceneStruct = ( _cutsceneStruct_t* )fang_Ptr( _hCurrentCutscene );
 
-	// As in the retail game, a cutscene can be skipped only after it has played once, or in a replay of a level.
-	// MA_CUTSCENE_SKIP=1 lets a test run skip it on the first play too (see tools/macos_drive.py).
-	static s32 _nSkipSwitch = -1;
-	if( _nSkipSwitch < 0 ) {
-		const char *pszSkipSwitch = getenv( "MA_CUTSCENE_SKIP" );
-		_nSkipSwitch = ( pszSkipSwitch && pszSkipSwitch[0] == '1' ) ? 1 : 0;
-	}
-	_bAllowEarlyTermination = ( _nSkipSwitch || pCutsceneStruct->uNumTimesPlayed > 0 || game_IsCurrentGameAReplay() );
-
 	fmovie2_Play( pCutsceneStruct->szFilename, fNormalizedVolume );
 	if( fmovie2_GetStatus() == FMOVIE2_STATUS_PLAYING ){
 		//we have successfully loaded the movies, so lets hijack the
 		//game loop while we play the movies
 
-		pCutsceneStruct->uNumTimesPlayed++;
+		_fSecsPlayed = 0.0f;
 
 		//first, save off the previous loop handlers so we can restore them
 		//at movie termination time.
@@ -228,16 +217,12 @@ static BOOL _Work( void ) {
 		bTerminateCutscene = TRUE;
 	}
 
-	if( _bAllowEarlyTermination ) {
-		//query the controller here for early termination issues...
-		gamepad_Sample();
+	//query the controller here for early termination issues...
+	gamepad_Sample();
+	_fSecsPlayed += FLoop_fRealPreviousLoopSecs;
 
-		if( Gamepad_aapSample[CPlayer::m_pCurrent->m_nControllerIndex][GAMEPAD_MENU_ACCEPT]->uLatches & GAMEPAD_BUTTON_1ST_PRESS_MASK ) {
-			bTerminateCutscene = TRUE;
-		}
-		if( Gamepad_aapSample[CPlayer::m_pCurrent->m_nControllerIndex][GAMEPAD_MENU_START]->uLatches & GAMEPAD_BUTTON_1ST_PRESS_MASK ) {
-			bTerminateCutscene = TRUE;
-		}
+	if( gamepad_TakeSkipPress( CPlayer::m_pCurrent->m_nControllerIndex, _fSecsPlayed ) ) {
+		bTerminateCutscene = TRUE;
 	}
 
 	if( bTerminateCutscene ) {
