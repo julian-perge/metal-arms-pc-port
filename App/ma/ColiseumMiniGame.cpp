@@ -3749,7 +3749,7 @@ BOOL CColiseumMiniGame::HandleEndCutscene()
 
 		((CBotCorrosive*)m_pEnemies[0])->RequestBehavior(CBotCorrosive::BEHAVIOR_STATE_BEAT_CHEST_AND_LAUGH);
 
-		if( gamepad_SkipPressed( 0, m_fCutSceneTime ) )
+		if( gamepad_TakeSkipPress( 0, m_fCutSceneTime ) )
 		{
 			//Abort the cutscene.
 			m_fCutSceneTime = m_fCutSceneLength[ m_nLevelID ] + 1.0f;

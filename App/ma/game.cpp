@@ -633,7 +633,7 @@ void game_ControlModeWork() {
 			// We get into this mode through game_EnterLetterBox().
 			_fLetterboxSecs += FLoop_fRealPreviousLoopSecs;
 
-			if( _bAllowCutSceneSkip && gamepad_SkipPressed( nControlIndex, _fLetterboxSecs ) ) {
+			if( _bAllowCutSceneSkip && gamepad_TakeSkipPress( nControlIndex, _fLetterboxSecs ) ) {
 				DEVPRINTF( "[ma] letterbox: skip\n" );
 				gameloop_SetDrawEnabled( FALSE );
 				gameloop_SetSwapEnabled( FALSE );

@@ -225,7 +225,7 @@ static BOOL _Work( void ) {
 	gamepad_Sample();
 	_fSecsPlayed += FLoop_fRealPreviousLoopSecs;
 
-	if( gamepad_SkipPressed( CPlayer::m_pCurrent->m_nControllerIndex, _fSecsPlayed ) ) {
+	if( gamepad_TakeSkipPress( CPlayer::m_pCurrent->m_nControllerIndex, _fSecsPlayed ) ) {
 		bTerminateCutscene = TRUE;
 	}
 
