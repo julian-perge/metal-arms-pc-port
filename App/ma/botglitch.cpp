@@ -1223,6 +1223,17 @@ void CBotGlitch::ClassHierarchyWork() {
 			DEVPRINTF( "[ma] ground frame=%u dt=%.5f state=%s surf=%d trac=%.2f x=%.3f y=%.3f z=%.3f\n",
 				FVid_nFrameCounter, FLoop_fPreviousLoopSecs, ( m_nState == STATE_GROUND ) ? "ground" : "air",
 				(int)m_nSurfaceType, m_fUnitTraction, pPos->x, pPos->y, pPos->z );
+
+			// tools/log_patterns.toml starts the slide at the first frame without the move stick and the jump
+			// at the frame that takes the press. The ground line of that frame holds the position before the jump.
+			static BOOL _bStickHeld = FALSE;
+			if( _bStickHeld && ( m_fXlatStickNormMag == 0.0f ) ) {
+				DEVPRINTF( "[ma] stick release frame=%u\n", FVid_nFrameCounter );
+			}
+			_bStickHeld = ( m_fXlatStickNormMag > 0.0f );
+			if( m_bControls_Jump && ( m_nState == STATE_GROUND ) ) {
+				DEVPRINTF( "[ma] jump press frame=%u\n", FVid_nFrameCounter );
+			}
 		}
 	}
 
