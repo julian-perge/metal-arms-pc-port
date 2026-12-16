@@ -77,6 +77,7 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
+from typing import Protocol
 
 from PIL import Image
 
@@ -163,6 +164,7 @@ SCRUBBED = (
     "MA_LOG",
     "MA_PORT_MOD_ROOT",
 )
+PUT_WAIT_SECONDS = 5
 ROOT = Path(__file__).resolve().parent.parent
 
 # One ground trace line: frame, dt, in_air, surface, traction, x, y and z.
@@ -174,10 +176,36 @@ def say(text: str) -> None:
 
 
 def put(path: Path, text: str) -> None:
-    """Replaces a file in one step, so that the game never reads a half-written one."""
+    """Replaces a file in one step, so that the game never reads a half-written one.
+
+    Windows refuses that while the game has the file open.
+    """
     tmp = Path(str(path) + ".tmp")
     tmp.write_text(text, encoding="utf-8")
-    tmp.replace(path)
+    end = time.monotonic() + PUT_WAIT_SECONDS
+    while True:
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError:
+            if time.monotonic() > end:
+                raise
+            time.sleep(0.01)
+
+
+class RunningGame(Protocol):
+    """What the menu walk needs of a game. tools/windows_drive.py has its own Game class."""
+
+    def text(self) -> str: ...
+    def alive(self) -> bool: ...
+    def why_dead(self) -> str: ...
+    def wait[T](
+        self,
+        want: Callable[[], T],
+        timeout: float,
+        press: Callable[[], None] | None = None,
+        every: float = 2.0,
+    ) -> T | None: ...
 
 
 class Game:
@@ -354,7 +382,7 @@ def drop_old(evidence: str, names: list[str]) -> None:
         (Path(evidence) / name).unlink(missing_ok=True)
 
 
-def to_title(game: Game, pad: ScriptPad) -> re.Match[str] | None:
+def to_title(game: RunningGame, pad: ScriptPad) -> re.Match[str] | None:
     """Skips the boot movies with START until the game reports the title screen or the main menu.
 
     Returns the match of that log line.
@@ -371,7 +399,7 @@ def to_title(game: Game, pad: ScriptPad) -> re.Match[str] | None:
     return mark
 
 
-def to_level(game: Game, pad: ScriptPad) -> int | None:
+def to_level(game: RunningGame, pad: ScriptPad) -> int | None:
     """Walks from the title through the menus into the first campaign level.
 
     Returns the log offset of the load marker.
@@ -411,7 +439,7 @@ def to_level(game: Game, pad: ScriptPad) -> int | None:
     return m.end()
 
 
-def skip_cutscene(game: Game, pad: ScriptPad) -> bool:
+def skip_cutscene(game: RunningGame, pad: ScriptPad) -> bool:
     """Skips the intro movie of the level with one START press. The movie runs for minutes.
 
     START outside a movie opens the pause menu. The last A press of the menu walk can also end the
@@ -443,7 +471,7 @@ def skip_cutscene(game: Game, pad: ScriptPad) -> bool:
     return True
 
 
-def paused(game: Game) -> bool:
+def paused(game: RunningGame) -> bool:
     """Says FAIL and returns True when the pause screen opened.
 
     A check presses no button in the level.
