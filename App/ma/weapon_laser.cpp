@@ -34,6 +34,7 @@
 #include "fcamera.h"
 #include "ItemInst.h"
 #include "LaserBeam.h"
+#include "eparticlepool.h"
 #include "fsndfx.h"
 #include "fsound.h"
 #include "Ai/AIEnviro.h"
@@ -190,6 +191,13 @@ const FGameData_TableEntry_t CWeaponLaser::m_aUserPropVocab[] = {
 	F32_DATATABLE_0,
 	F32_DATATABLE_100000,
 
+	// fAimPerturb:
+	FGAMEDATA_VAR_TYPE_FLOAT|
+	FGAMEDATA_FLAGS_FLOAT_X | FGAMEDATA_FLAGS_FLOAT_CLAMP_AND_GO,
+	sizeof( f32 ),
+	F32_DATATABLE_0,
+	F32_DATATABLE_1,
+
 	// fRocketSpeed:
 	FGAMEDATA_VAR_TYPE_FLOAT|
 	FGAMEDATA_FLAGS_FLOAT_X | FGAMEDATA_FLAGS_FLOAT_CLAMP_AND_GO,
@@ -287,8 +295,13 @@ const FGameData_TableEntry_t CWeaponLaser::m_aUserPropVocab[] = {
 	FGAMEDATA_VOCAB_PARTICLE,		// hRetailBurstParticle ('Laser05a')
 	FGAMEDATA_VOCAB_PARTICLE,		// hRetailEndParticle ('Laser06a')
 
+	// fAimPerturbBurst:
+	FGAMEDATA_VAR_TYPE_FLOAT|
+	FGAMEDATA_FLAGS_FLOAT_X | FGAMEDATA_FLAGS_FLOAT_CLAMP_AND_GO,
+	sizeof( f32 ), F32_DATATABLE_0, F32_DATATABLE_1,
+
 	// L2 charge/burst timings, energy and burst tracer shape (retail
-	// columns 35-37, 39-40, 22-24). These are per-EUK values.
+	// columns 33-35, 37, 39, 20-22). These are per-EUK values.
 	FGAMEDATA_VAR_TYPE_FLOAT|
 	FGAMEDATA_FLAGS_FLOAT_X | FGAMEDATA_FLAGS_FLOAT_CLAMP_AND_GO,
 	sizeof( f32 ), F32_DATATABLE_0, F32_DATATABLE_1000,	// fRetailBurstCooldown
@@ -335,10 +348,12 @@ const FGameData_TableEntry_t CWeaponLaser::m_aUserPropVocab[] = {
 };
 
 
+// Field indices are zero-based columns in w_laser.csv. Entry 9 is the normal
+// aim perturb (CSV field 10) and entry 19 is the burst aim perturb (field 20).
 static const u8 _aUserPropFieldMap[] = {
-	0, 7, 23, 8, 43, 56, 13, 44, 15, 26, 10, 11, 12, 34, 46, 14,
+	0, 7, 23, 8, 43, 56, 13, 44, 15, 26, 9, 10, 11, 12, 34, 46, 14,
 	2, 1, 20, 21, 59, 60, 61, 62, 65, 66, 67, 68, 70, 71,
-	48, 49, 50, 33, 34, 35, 37, 39, 20, 21, 22,
+	48, 49, 50, 19, 33, 34, 35, 37, 39, 20, 21, 22,
 	47, 51, 52, 63, 64, 69, 72,
 };
 
@@ -522,14 +537,16 @@ BOOL CWeaponLaser::InitSystem( void ) {
 			s_bTEMPLaserPropsDumped = TRUE;
 			for( j = 0; j < EUK_COUNT_LASER; j++ ) {
 				CDamageProfile *pTEMPProf = m_apDamageProfile[j];
-				DEVPRINTF( "[ma] TEMP r17 laser props u=%u profileName=%s profile=%p cause=%s innerHP=%g ooR=%g clip=%g\n",
+				DEVPRINTF( "[ma] TEMP r17 laser props u=%u profileName=%s profile=%p cause=%s innerHP=%g ooR=%g clip=%g perturb=%g burstPerturb=%g\n",
 					j,
 					m_aUserProps[j].pszDamageProfile ? m_aUserProps[j].pszDamageProfile : "(null)",
 					pTEMPProf,
 					( pTEMPProf && pTEMPProf->m_pszName ) ? pTEMPProf->m_pszName : "(null)",
 					pTEMPProf ? pTEMPProf->m_HitpointRange.m_fInnerValue : -1.0f,
 					m_aUserProps[j].fOORechargeRate,
-					m_aUserProps[j].fClipAmmoMax );
+					m_aUserProps[j].fClipAmmoMax,
+					m_aUserProps[j].fAimPerturb,
+					m_aUserProps[j].fAimPerturbBurst );
 			}
 		}
 	}
@@ -837,6 +854,53 @@ void CWeaponLaser::_UpdateChargeAmmo( void ) {
 }
 
 
+// Spawn a laser effect that retail treats as a single burst. Some of the
+// authored laser particle defs are persistent emitters (the firing smoke is
+// driven continuously while the trigger is held in retail). Spawning one
+// without stopping it leaves a permanent emitter at the muzzle, so emit one
+// burst and let StopEmitter retire it once those particles expire.
+static void _SpawnLaserOneShotParticle( FParticle_DefHandle_t hParticleDef,
+										const CFVec3 &rPos,
+										const CFVec3 *pUnitDir,
+										f32 fUnitIntensity ) {
+	if( hParticleDef == FPARTICLE_INVALID_HANDLE ) {
+		return;
+	}
+
+	FParticle_EmitterHandle_t hEmitter = fparticle_SpawnEmitter( hParticleDef,
+																 rPos,
+																 pUnitDir,
+																 fUnitIntensity );
+	if( hEmitter != FPARTICLE_INVALID_HANDLE ) {
+		fparticle_StopEmitter( hEmitter );
+	}
+}
+
+
+// Retail 0x00140700: an emitter of the entity pool burns at the impact for fSecs and fades out.
+// The authored defs (Laser04, LsrSmoke2, LsrSmoke4) burst forever, so a plain emitter never ends.
+static void _SpawnTimedImpactParticle( FParticle_DefHandle_t hParticleDef,
+									   const FCollImpact_t *pImpact,
+									   f32 fUnitIntensity,
+									   f32 fSecs ) {
+	if( hParticleDef == FPARTICLE_INVALID_HANDLE ) {
+		return;
+	}
+
+	CEParticle *pEParticle = eparticlepool_GetEmitter();
+	if( pEParticle == NULL ) {
+		return;
+	}
+
+	CFMtx43A Mtx;
+	Mtx.UnitMtxFromUnitVec( &pImpact->UnitFaceNormal );
+	Mtx.m_vPos = pImpact->ImpactPoint;
+
+	pEParticle->StartEmission( hParticleDef, fUnitIntensity, fSecs, TRUE );
+	pEParticle->Relocate_RotXlatFromUnitMtx_WS_NewScale_WS( &Mtx, 1.0f, FALSE );
+}
+
+
 void CWeaponLaser::_TracerKilledCallback( TracerDef_t *pTracerDef, TracerKillReason_e nKillReason, const FCollImpact_t *pImpact ) {
 	// [ma] TEMP r17: which kill reasons fire at all (are tracers hitting anything?).
 	{
@@ -862,8 +926,8 @@ void CWeaponLaser::_TracerKilledCallback( TracerDef_t *pTracerDef, TracerKillRea
 					CFVec3A vEndOffset = pTracerDef->UnitDir_WS;
 					vEndOffset.Mul( 1.0f );
 					vEndPos.Add( vEndOffset );
-					fparticle_SpawnEmitter( UserProps.hRetailBurstParticle, vEndPos.v3,
-											&pTracerDef->UnitDir_WS.v3, 1.0f );
+					_SpawnLaserOneShotParticle( UserProps.hRetailBurstParticle, vEndPos.v3,
+												&pTracerDef->UnitDir_WS.v3, 1.0f );
 				}
 			}
 		}
@@ -958,8 +1022,8 @@ void CWeaponLaser::_TracerKilledCallback( TracerDef_t *pTracerDef, TracerKillRea
 			}
 
 			if( UserProps.hRetailBurstParticle ) {
-				fparticle_SpawnEmitter( UserProps.hRetailBurstParticle, pImpact->ImpactPoint.v3,
-										&vReflection.v3, 1.0f );
+				_SpawnLaserOneShotParticle( UserProps.hRetailBurstParticle, pImpact->ImpactPoint.v3,
+											&vReflection.v3, 1.0f );
 			}
 
 			if( pImpact->pTag ) {
@@ -1034,8 +1098,8 @@ void CWeaponLaser::_TracerKilledCallback( TracerDef_t *pTracerDef, TracerKillRea
 		const f32 afTierIntensity[3] = { 0.0f, 0.5f, 1.0f };
 		const f32 fTierIntensity = afTierIntensity[nTier];
 		if( UserProps.hRetailBurstParticle ) {
-			fparticle_SpawnEmitter( UserProps.hRetailBurstParticle, pImpact->ImpactPoint.v3,
-									&vReflection.v3, fTierIntensity );
+			_SpawnLaserOneShotParticle( UserProps.hRetailBurstParticle, pImpact->ImpactPoint.v3,
+										&vReflection.v3, fTierIntensity );
 		}
 
 		if( UserProps.hRetailBurstDecal ) {
@@ -1043,28 +1107,15 @@ void CWeaponLaser::_TracerKilledCallback( TracerDef_t *pTracerDef, TracerKillRea
 		}
 
 		if( pCollMaterial->IsBlastDecalEnabled() ) {
-			if( UserProps.hRetailBurstAttachParticle1 ) {
-				FParticle_EmitterHandle_t hAttach = fparticle_SpawnEmitter(
-					UserProps.hRetailBurstAttachParticle1, pImpact->ImpactPoint.v3,
-					&pImpact->UnitFaceNormal.v3, 1.0f );
-				if( hAttach ) {
-					fparticle_SetDurationMultiplier( hAttach, 1.0f + 2.0f * (f32)nTier );
-				}
-			}
-			if( UserProps.hRetailBurstAttachParticle2 ) {
-				FParticle_EmitterHandle_t hAttach = fparticle_SpawnEmitter(
-					UserProps.hRetailBurstAttachParticle2, pImpact->ImpactPoint.v3,
-					&pImpact->UnitFaceNormal.v3, 1.0f );
-				if( hAttach ) {
-					fparticle_SetDurationMultiplier( hAttach, 1.0f + 4.0f * (f32)nTier );
-				}
-			}
+			_SpawnTimedImpactParticle( UserProps.hRetailBurstAttachParticle1, pImpact, fTierIntensity, 1.0f + 2.0f * fTierIntensity );
+			_SpawnTimedImpactParticle( UserProps.hRetailBurstAttachParticle2, pImpact, fTierIntensity, 1.0f + 4.0f * fTierIntensity );
 		}
 
 		if( UserProps.hRetailEndParticle ) {
 			CFVec3A vSecondaryPos = pImpact->UnitFaceNormal;
 			vSecondaryPos.Mul( 0.75f );
 			vSecondaryPos.Add( pImpact->ImpactPoint );
+			// Not a one-burst effect: Laser06 and Laser06a burst for 0.1 s and then end.
 			fparticle_SpawnEmitter( UserProps.hRetailEndParticle, vSecondaryPos.v3,
 									&pImpact->UnitFaceNormal.v3, fTierIntensity );
 		}
@@ -1565,7 +1616,12 @@ void CWeaponLaser::ClassHierarchyWork( void ) {
 		ComputeFireUnitDir( &vFireUnitDir, &vecMuzzlePoint, &m_MtxToWorld.m_vFront, &m_vTargetPos_WS, FALSE );
 
 		const BOOL bBurst = m_bBurstThisFrame;
-		const f32 fPerturbFactor = bBurst ? 0.125f : ( ( m_nUpgradeLevel == 3 ) ? 0.0625f : 0.125f );
+		// XBE 0x001431d0 selects the spread from two different retail columns:
+		// +0x28 (w_laser.csv field 10) for normal bolts and +0x50 (field 20)
+		// for charged bursts. Field 17 is not the aim perturb.
+		const f32 fPerturbFactor = bBurst
+			? m_aUserProps[m_nUpgradeLevel].fAimPerturbBurst
+			: m_aUserProps[m_nUpgradeLevel].fAimPerturb;
 		vecPerturb.Set(fmath_RandomFloatRange(-fPerturbFactor, fPerturbFactor), fmath_RandomFloatRange(-fPerturbFactor, fPerturbFactor), fmath_RandomFloatRange(-fPerturbFactor, fPerturbFactor));
 		vFireUnitDir.Add(vecPerturb);
 		vFireUnitDir.Unitize();
@@ -1582,12 +1638,12 @@ void CWeaponLaser::ClassHierarchyWork( void ) {
 		}
 
 		if( bBurst && m_aUserProps[m_nUpgradeLevel].hRetailBurstParticle && IsDrawEnabled() ) {
-			fparticle_SpawnEmitter( m_aUserProps[m_nUpgradeLevel].hRetailBurstParticle,
+			_SpawnLaserOneShotParticle( m_aUserProps[m_nUpgradeLevel].hRetailBurstParticle,
 				vecMuzzlePoint.v3, &vFireUnitDir.v3, 1.0f );
 		}
 
 		if( m_aUserProps[m_nUpgradeLevel].hRetailFiringSmokeParticle && IsDrawEnabled() ) {
-			fparticle_SpawnEmitter( m_aUserProps[m_nUpgradeLevel].hRetailFiringSmokeParticle,
+			_SpawnLaserOneShotParticle( m_aUserProps[m_nUpgradeLevel].hRetailFiringSmokeParticle,
 				vecMuzzlePoint.v3, &vFireUnitDir.v3, 1.0f );
 		}
 

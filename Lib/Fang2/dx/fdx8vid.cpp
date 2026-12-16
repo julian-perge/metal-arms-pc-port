@@ -662,11 +662,21 @@ BOOL fvid_CreateWindow( const FVidWin_t *pWinInfo )
 				if( bEnforceFlags && ( ( pM->nFlags & FVID_MODEFLAG_WINDOWED ) != 0 ) != bWantWindowed ) continue;
 
 				if( pM->nColorBits == pWinInfo->VidMode.nColorBits ) {
-					// Exact colour depth match...
-					pCurVidModeInfo = &pCurAdapterInfo->pVidModeArray[i];
+					// Exact colour depth match. The table holds each size once per depth format, D16 first. D16 is too
+					// coarse for the close layers of the doors, which then flicker. So take 24 bits of depth or more
+					// before 16, and of those the format with the most stencil bits (D24S8).
+					const FVidMode_t *pBest = &pCurVidModeInfo->VidMode;
+					const u32 nDepth = FMATH_MIN( pM->nDepthBits, 24 );
+					if( nBestColour != pM->nColorBits || nDepth > FMATH_MIN( pBest->nDepthBits, 24 ) ||
+						( nDepth == FMATH_MIN( pBest->nDepthBits, 24 ) && pM->nStencilBits > pBest->nStencilBits ) ) {
+						nBestColour = pM->nColorBits;
+						pCurVidModeInfo = &pCurAdapterInfo->pVidModeArray[i];
+					}
 					bHaveResolutionMatch = TRUE;
-					break;
+					continue;
 				}
+
+				if( nBestColour == pWinInfo->VidMode.nColorBits ) continue;
 
 				if( !bHaveResolutionMatch || pM->nColorBits > nBestColour ) {
 					nBestColour = pM->nColorBits;
