@@ -280,6 +280,7 @@ The game has no guest memory, so a condition must use one of these named values:
 |---|---|---|---|
 | `[Video]` | `Width` / `Height` / `ColorBits` | 640 / 480 / 32 | Present backbuffer size. The desktop size works too, 4K included, and the launch dialog lists it as "(desktop)". A size that the display cannot show falls back to the desktop size, with a line in the log |
 | `[Video]` | `Fullscreen` | 0 | 1 = fullscreen. On Windows only a picture with the desktop size fills the screen, in a window with no frame. A smaller picture opens in a window with a title bar in the centre of the work area, which can be moved |
+| `[Video]` | `Display` | 0 | Windows only. The display that the game uses: 0 = the main display of Windows, 1 = the second one, 2 = the third one, and so on. The launch dialog shows the number and the size of each display. A number that is not there uses the main display, with a line in the log |
 | `[Video]` | `MovieScaling` | `fit` | Bink frame scaler: `fit` (aspect-locked, pillars where needed), `fill`, `stretch` |
 | `[Video]` | `FrameRateCap` | 60 | Highest frame rate while the game does not hold its own rate. `0` = no limit. The game logic was tuned for 60 fps. `tools/check_macos.sh slide` measures how Glitch moves with the cap and without it |
 | `[Video]` | `MSAA` | 0 | Multisample anti-aliasing: `0` off, or `2`/`4`/`8`/`16` samples; uses the highest level the driver reports at or below the request (also in the launcher) |
