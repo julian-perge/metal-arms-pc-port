@@ -69,15 +69,25 @@ def say(text):
 
 
 def put(path, text):
+    """Replaces a file in one step. Windows refuses that while the game has the file open."""
     tmp = Path(str(path) + ".tmp")
     tmp.write_text(text, encoding="utf-8")
-    tmp.replace(path)
+    end = time.monotonic() + PUT_WAIT_SECONDS
+    while True:
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError:
+            if time.monotonic() > end:
+                raise
+            time.sleep(0.01)
 
 
 JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS = 9
 PROCESS_SET_QUOTA_AND_TERMINATE = 0x0100 | 0x0001
 LAUNCH_LIMIT_SECONDS = 300
+PUT_WAIT_SECONDS = 5
 START_WAIT_SECONDS = 90
 STOP_WAIT_SECONDS = 20
 GONE_WAIT_SECONDS = 10
