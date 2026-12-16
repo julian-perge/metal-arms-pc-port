@@ -284,6 +284,13 @@ else()
     App/ma/win/xiso_extract.cpp
   )
 endif()
+set(MA_BRIDGE_DIR ${CMAKE_CURRENT_SOURCE_DIR}/third_party/XboxXBERecomp/runtime/bridge)
+if(NOT EXISTS ${MA_BRIDGE_DIR}/CMakeLists.txt)
+  message(FATAL_ERROR "The bridge submodule is empty: run git submodule update --init")
+endif()
+add_subdirectory(${MA_BRIDGE_DIR} bridge)
+target_link_libraries(${MA_EXE} PRIVATE recomp_bridge)
+
 target_include_directories(${MA_EXE} PRIVATE
   App/ma
   App/ma/win

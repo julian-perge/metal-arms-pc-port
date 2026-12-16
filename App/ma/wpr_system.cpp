@@ -560,6 +560,8 @@ static BOOL _Work( void );
 static BOOL _Draw( void );
 static BOOL _WrappersLoadingCallback( cchar *pszLoadingString = NULL );
 
+s32 wpr_system_nDrawnMode = -1;
+
 ///////////////////////
 // CONTROLLER ROUTINES
 ///////////////////////
@@ -2857,6 +2859,8 @@ static BOOL _Draw( void ) {
 
 	f32 fScaleMultiplier = _pViewportOrtho3D->Res.x * (1.0f/640.0f);
 	FViewport_t *pPrevViewport;
+
+	wpr_system_nDrawnMode = _MenuState.nMode;
 
 	// tools/check_macos.sh waits for one of these two lines before it reads a frame.
 	{

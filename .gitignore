@@ -5,6 +5,8 @@ vssver.scc
 *.ilk
 *.swp
 /assets
+/pc-build/
+/user-data/
 /.worktrees/
 /build/
 __pycache__/

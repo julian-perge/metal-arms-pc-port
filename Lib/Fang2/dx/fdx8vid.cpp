@@ -53,6 +53,7 @@ f32  FVid_fBrightness;
 BOOL FVid_bBegin;				// TRUE: Inside a fvid_Begin()/fvid_End() pair
 u32  FVid_nFrameCounter;		// Increments each time fvid_Begin() is called
 u32  FVid_nSwapCounter;
+void (*FVid_pfnFrameBoundary)( void );
 BOOL FVid_bPrintHiFreqErrMsg;	// Set to TRUE for one frame every few seconds. Can be used to limit the number of error messages printed.
 BOOL fdx8vid_bResetting;		// TRUE: The device is being reset: only ->Release() can be used
 
@@ -2424,6 +2425,9 @@ static DWORD _ComputePresentationInterval( u32 *pnSwapInterval, const D3DCAPS8 *
 static BOOL _SwapBuffers( void ) 
 {
 	_CaptureFrame();
+	if( FVid_pfnFrameBoundary ) {
+		FVid_pfnFrameBoundary();
+	}
 	FDX8_nFrameDrawCalls = 0;
 	FDX8_nFrameTriangles = 0;
 

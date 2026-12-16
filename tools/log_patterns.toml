@@ -1,5 +1,5 @@
-# Pattern file for log_measure.py of the xbox-recomp-macos skill, which reads measurements from a game log:
-#   uv run log_measure.py <game.log> --patterns tools/log_patterns.toml [--measure NAME] [--json]
+# Pattern file for the log-measure command, which reads measurements from a game log:
+#   log-measure <game.log> --patterns tools/log_patterns.toml [--measure NAME] [--json]
 # The lines come from the test switches in the README. Slide and jump are not here yet: they need a log
 # line that gives the frame of the pad release or the jump press.
 

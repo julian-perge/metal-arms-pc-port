@@ -3,7 +3,7 @@
 #
 #   tools/check_windows_build.sh
 #
-# Cross-compiles ma_win.exe with i686 mingw-w64 in a fresh build folder and passes only when
+# Cross-compiles ma_win.exe with i686 mingw-w64 in build/check-windows and passes only when
 # `file` reports a PE32 executable for Intel 80386. It proves compile and link only: the exe
 # is not run.
 #
@@ -24,7 +24,8 @@ fi
 pass "compiler: $("$TOOLS/bin/i686-w64-mingw32-g++" --version | head -n 1)"
 
 BUILD="build/check-windows"
-rm -rf "$BUILD"
+[ ! -d "$BUILD" ] || find "$BUILD" -mindepth 1 -maxdepth 1 \
+    ! -iname user-data ! -iname saves ! -iname 'profile-*' ! -iname ma_win.ini -exec rm -rf {} +
 mkdir -p "$BUILD"
 GEN=()
 command -v ninja >/dev/null 2>&1 && GEN=(-G Ninja)

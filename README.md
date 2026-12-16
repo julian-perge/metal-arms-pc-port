@@ -56,18 +56,19 @@ This port borrows heavily from work other people published. In particular:
 
 ## Running the game
 
-The exe is portable - it creates its data next to itself and never writes
-outside its own folder:
+The exe is portable - it creates mutable data in `user-data/` beside itself and
+never writes outside its own folder:
 
 ```
 MetalArmsPC/
   ma_win.exe          port build (in-tree Bink decoder)
-  ma_win.ini          created on first run; settings only
   LICENSE-unbikit.txt  in-tree decoder license
   assets/             your own extracted Xbox disc contents
     mettlearms_xb.mst master file (auto-detected here)
     MOVIES/ ...
-  saves/              profile files (created automatically: saves/profile-*)
+  user-data/          writable data (created automatically)
+    ma_win.ini        settings
+    saves/            profile files (saves/profile-*)
   mods/               optional runtime profiles (add-on data, not in release)
     README.txt
     macmines/         runtime.ini + resources/ + optional media/
@@ -88,8 +89,13 @@ First run:
    warns if it is not the tested USA release, or if no `default.xbe` is
    present. Alternatively, place your already-extracted disc contents in
    `assets/` so that `mettlearms_xb.mst` sits at its top.
-3. Press play. Profiles live in `saves/profile-*`; an old flat `profile-*` next
-   to the exe is migrated into `saves/` on first start.
+3. Press play. Profiles live in `user-data/saves/profile-*`. At each start,
+   the profiles of an older layout (`saves/profile-*` or a flat `profile-*`
+   next to the exe) and an old `ma_win.ini` next to the exe move into
+   `user-data/`. A file already in `user-data/` is never replaced. A build
+   inside the source tree walks up from its exe directory and uses the first
+   ancestor `assets/mettlearms_xb.mst`, so the top-level game-data symlink is
+   enough.
 
 ### Mod profiles (`mods/`)
 
@@ -111,7 +117,8 @@ For testing, `-mod <folder>`, `ModRoot=` under `[Paths]`, and the
 loading on for that run. The checkbox remains the normal user-facing switch and
 its value is stored as `[Mods] Enabled`.
 
-`ma_win.ini` lookup order for the master file: `assets/mettlearms_xb.mst`
+`user-data/ma_win.ini` lookup order for the master file: the first ancestor
+`assets/mettlearms_xb.mst`
 first, then the stored `[Paths] MasterFile`, then the old flat
 `<exe>/mettlearms_xb.mst` for installs made before the portable layout.
 
@@ -172,6 +179,7 @@ structures hold 4-byte pointer fields (`FPTR32` in `Lib/Fang2/fang.h`).
 Build:
 
 ```
+git submodule update --init
 brew install cmake ninja meson glslang sdl3 vulkan-headers vulkan-loader molten-vk
 ./build.sh
 ```
@@ -187,7 +195,7 @@ Run:
    beside it (a symbolic link works).
 3. Start it from that folder with the `play` launch mode: `./metalarms play`.
 
-The checks ran it in a window of 1280x960, set by a `ma_win.ini` beside the
+The checks ran it in a window of 1280x960, set by `user-data/ma_win.ini` beside the
 program:
 
 ```
@@ -227,9 +235,9 @@ The checks use these environment switches: `MA_MUTE=1`, `MA_LOG=<file>`,
 `MA_PAD_SCRIPT=<file>`, `MA_VIRTUAL_PAD=<file>`, `MA_POS_TRACE=1`,
 `MA_GROUND_TRACE=1`, `MA_BOT_TRACE=1`, `MA_CUTSCENE_SKIP=1`, `MA_SOUND_PEAKS=1`,
 `MA_SOUND_OUT=<file>`, `MA_LONG_FRAME=<frame>:<ms>`, `MA_LEVEL_WIN=<frame>` and `MA_CSV_DUMP=<file>:<table>`.
-`tools/macos_drive.py` describes each one. `MA_CHECK_SIZE=<width>x<height>` sets the picture size that `tools/check_macos.sh` writes to `ma_win.ini`. `tools/log_patterns.toml` maps the
+`tools/macos_drive.py` describes each one. `MA_CHECK_SIZE=<width>x<height>` sets the picture size that `tools/check_macos.sh` writes to `user-data/ma_win.ini`. `tools/log_patterns.toml` maps the
 log lines of `MA_POS_TRACE` and `MA_SOUND_PEAKS` to the frame rate and the
-sound peaks, for the `log_measure.py` script.
+sound peaks, for the `log-measure` command.
 
 The Windows build reads the same switches except `MA_MUTE` and `MA_SOUND_OUT`,
 so a test run on Windows can drive the game and read its frames and its log in
@@ -243,7 +251,27 @@ back buffer cannot be read.
 mingw-w64. It proves that the Windows build still compiles and links. It does
 not run the exe.
 
-## Configuration (`ma_win.ini`)
+`tools/check_windows_title.sh` runs in MSYS2 bash on the Windows PC, after the
+build script. It starts `build/check-windows/ma_win.exe` in the `play` launch
+mode, waits for the main menu, and saves one frame of at least 1500 draw calls
+and the game log to `build/evidence/title-windows.png` and `title-windows.log`. It then
+runs `shots-compare diff` on the box of the logo against
+`tools/reference/title-windows.png`, and passes when `differing_ratio` is at or
+below the limit in `tools/windows_drive.py`. It needs `uv` and `shots-compare`
+on PATH.
+
+`MA_BRIDGE=1` starts the bridge on macOS and Windows. It is off without the switch.
+`third_party/XboxXBERecomp/tools/xbe-drive.py` can then read the status and the log
+of the running game and hold buttons:
+
+```
+uv run third_party/XboxXBERecomp/tools/xbe-drive.py press start --frames 600 --until value:main_menu==1
+```
+
+The game has no guest memory, so a condition must use one of these named values:
+`frame`, `level`, `title_screen`, `main_menu`, `player_x`, `player_y` and `player_z`.
+
+## Configuration (`user-data/ma_win.ini`)
 
 | Section | Key | Default | Meaning |
 |---|---|---|---|
@@ -261,7 +289,7 @@ not run the exe.
 Earlier builds had the `[Audio]` keys `Volume2D` and `MinDistanceFraction`. They are
 gone: 2D sounds play at their own volume and 3D sounds follow the rolloff curve
 of the Xbox build, as on the Xbox. The game ignores the old keys in an existing
-`ma_win.ini`.
+`user-data/ma_win.ini`.
 
 `MSAA` is requested, not forced: `4` uses 4x only if the driver reports it,
 otherwise the highest smaller level, and `0` stays off. With MSAA enabled,
@@ -309,6 +337,7 @@ granularity, so a 64-bit build would corrupt struct layouts silently. The
 macOS arm64 build is the one exception (see "Run it on macOS").
 
 ```
+git submodule update --init
 cmake -S . -B build -DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-mingw-i686.cmake
 cmake --build build -j8
 ```
@@ -348,6 +377,7 @@ Ref           reference material from the original drop
 TidBits       bits and pieces from the original drop
 cmake         toolchain + build scripts (mingw-w64 i686)
 compat        compatibility shims added by the port
+third_party   the XboxXBERecomp submodule: bridge core and xbe-drive
 ```
 
 ## Port notes
@@ -418,7 +448,8 @@ stay intact. The work so far, in the order it mattered:
   look with per-consumer behavior (driving, turrets, site weapons), rebindable
   pad actions via `[KEYMAP]`.
 - **Packaging and running.** Retail mode by default with `-dev` for the
-  development shell, `ma_win.ini` beside the exe, portable `assets/`/`saves/`
+  development shell, `user-data/ma_win.ini`, portable `assets/`, and
+  `user-data/saves/`
   layout with profile migration, built-in XDVDFS extractor behind the
   launcher's "Extract from ISO..." button, Bink movies scaled to any
   resolution (`fit`/`fill`/`stretch`), F12 screenshots, crash logger.
