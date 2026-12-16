@@ -9,5 +9,6 @@ vssver.scc
 /user-data/
 /.worktrees/
 /build/
+/dist/
 __pycache__/
 /out/
