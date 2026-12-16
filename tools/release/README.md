@@ -20,7 +20,8 @@ It needs `uv`, `git`, `gh`, `cmake`, `ninja` and the 32-bit mingw-w64 compiler o
    ```
 
    Unzip `dist/MetalArmsPC-R161-jp.1/MetalArmsPC-R161-jp.1.zip` into a new folder outside the repo
-   and play it.
+   and play it. The zip has no top folder, so that a player can unzip it over the folder of an older
+   version and keep the saves and the settings.
 4. Publish:
 
    ```
@@ -52,14 +53,19 @@ A crash log names a module base and an offset. Add the offset to `0x400000`, the
 | `... is not part of a release`, `... is missing` | A release holds `ma_win.exe`, `LICENSE-unbikit.txt` and `README.txt`, no more and no less. |
 | `holds debug information`, `holds a symbol table` | The exe is not stripped. `package` strips it. |
 | `loads X.dll, which is not in WINDOWS_DLLS` | The exe needs a DLL that the release does not have. If every Windows has it, add it to the list in `release.py`. If not, link it statically. |
+| `holds the path of your home folder`, `holds the path of your repo folder` | The exe would show your user name or folders to everyone. `package` cuts the repo path off `__FILE__`. If it still refuses, look for the text in the exe with `strings`. |
 | `was not built as ...` | The exe is of another version than the name of the zip. Build it again. |
 | `is not MA_PORT_ROUND` | The version on the command line and the one in `main_win.cpp` differ. |
 | `has no debug information` | The exe of `--exe` was stripped or built without `-g`, so there would be no `.dbg`. |
-| `is published` | `package` would replace the `.dbg` of a published exe. Take the next version. If you deleted the draft on GitHub, delete `published.txt` in that folder. |
-| `the work tree has changes`, `HEAD is not origin/master` | A release is of a commit that everyone can see. Commit, merge and pull first. |
+| `changed during the build` | A commit or an edit came in while the compiler ran. Leave the repo alone and run the command again. |
+| `is published, or a publish of it failed` | `package` would replace the `.dbg` of an exe that can be public. If GitHub has the release, take the next version. If GitHub has neither a release nor a draft, delete `published.txt` in that folder. |
+| `gh release create failed` | The release can still be public. Look at the releases page first. The message says how to go on. |
+| `the work tree has changes or untracked files`, `HEAD is not origin/master` | A release is of a commit that everyone can see. Commit, merge and pull first. Move files that do not belong to the repo out of it. |
+| `origin is ..., which is not a GitHub repo` | `origin` must be `https://github.com/<owner>/<name>` or `git@github.com:<owner>/<name>`. |
 | `tag ... already exists`, `a release ... exists` | Take the next version, or delete the draft on GitHub. |
-| `no release notes` | Write `tools/release/notes/<version>.md` and merge it. |
+| `no release notes` | Write `tools/release/notes/<version>.md`, commit it and merge it. |
 | `SHA256SUMS.txt does not match` | The zip changed after `package` made it. Run `package` again. |
+| `ma_win_<version>.dbg is missing`, `cannot be read`, `holds no debug information`, `is not from the same build` | The `.dbg` in `dist/` cannot resolve a crash address of the exe in the zip. Run `package` again. |
 
 A package made with `--exe` is for tests: `publish` does not use it and builds its own.
 
