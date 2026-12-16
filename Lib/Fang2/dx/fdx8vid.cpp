@@ -54,6 +54,8 @@ BOOL FVid_bBegin;				// TRUE: Inside a fvid_Begin()/fvid_End() pair
 u32  FVid_nFrameCounter;		// Increments each time fvid_Begin() is called
 u32  FVid_nSwapCounter;
 void (*FVid_pfnFrameBoundary)( void );
+bool (*FVid_pfnFrameWanted)( void );
+void (*FVid_pfnDeliverFrame)( const u8 *pBGRA, s32 nPitch, u32 nWidth, u32 nHeight );
 BOOL FVid_bPrintHiFreqErrMsg;	// Set to TRUE for one frame every few seconds. Can be used to limit the number of error messages printed.
 BOOL fdx8vid_bResetting;		// TRUE: The device is being reset: only ->Release() can be used
 
@@ -2517,6 +2519,7 @@ static BOOL _SwapBuffers( void )
 // and writes no picture. The log line follows the closed file, so that the
 // check never opens a picture that is still being written. Only the newest pictures stay on
 // the disk, because a run through the menus into a level writes several hundred of them.
+// The same read serves FVid_pfnFrameWanted.
 #define _CAPTURE_FILES_KEPT		16
 
 static void _CaptureFrame( void ) 
@@ -2527,7 +2530,7 @@ static void _CaptureFrame( void )
 	static u32 _anKeptFrames[_CAPTURE_FILES_KEPT];
 	static u32 _nCaptureCount = 0;
 	static BOOL _bFailureLogged = FALSE;
-	BOOL bWritten = FALSE;
+	BOOL bWritten = FALSE, bCapture, bWanted;
 	char szName[64], szPath[1024], szTempPath[1024];
 	D3DSURFACE_DESC Desc;
 	D3DLOCKED_RECT Lock;
@@ -2548,21 +2551,37 @@ static void _CaptureFrame( void )
 		}
 	}
 	nFrame = FVid_nSwapCounter + 1;
-	if( _nEvery == 0 || ( nFrame % _nEvery ) != 0 ) {
+	bCapture = ( _nEvery != 0 && ( nFrame % _nEvery ) == 0 );
+	bWanted = ( FVid_pfnFrameWanted && FVid_pfnFrameWanted() );
+	if( !bCapture && !bWanted ) {
 		return;
 	}
 
 	if( FAILED( FDX8_pDev->GetBackBuffer( 0, D3DBACKBUFFER_TYPE_MONO, &pBackBuffer ) ) || pBackBuffer == NULL ) {
+		if( bWanted ) {
+			FVid_pfnDeliverFrame( NULL, 0, 0, 0 );
+		}
 		return;
 	}
 	Desc.Format = D3DFMT_UNKNOWN;
 	if( FAILED( pBackBuffer->GetDesc( &Desc ) ) || ( Desc.Format != D3DFMT_A8R8G8B8 && Desc.Format != D3DFMT_X8R8G8B8 ) ||
 		FAILED( pBackBuffer->LockRect( &Lock, NULL, D3DLOCK_READONLY ) ) ) {
 		pBackBuffer->Release();
-		if( !_bFailureLogged ) {
+		if( bWanted ) {
+			FVid_pfnDeliverFrame( NULL, 0, 0, 0 );
+		}
+		if( bCapture && !_bFailureLogged ) {
 			_bFailureLogged = TRUE;
 			DEVPRINTF( "[ma] capture: the back buffer cannot be read (format %d), no frame is written\n", (int)Desc.Format );
 		}
+		return;
+	}
+	if( bWanted ) {
+		FVid_pfnDeliverFrame( (const u8 *)Lock.pBits, Lock.Pitch, Desc.Width, Desc.Height );
+	}
+	if( !bCapture ) {
+		pBackBuffer->UnlockRect();
+		pBackBuffer->Release();
 		return;
 	}
 
