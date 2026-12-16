@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.15"
 # dependencies = []
@@ -15,7 +15,6 @@ are delimited like real literals, so identifiers such as "length" or
 "Push" are never touched.
 """
 
-import os
 import re
 import sys
 from pathlib import Path
@@ -40,7 +39,7 @@ def rewrite(data: bytes) -> tuple[bytes, int]:
             i += 1
         body = data[m.end() : i]
 
-        def sub(mm):
+        def sub(mm: re.Match[bytes]) -> bytes:
             nonlocal changed
             tok = mm.group(1)
             # Require >= 2 hex digits: MSVC asm literals are byte/word sized.
@@ -55,28 +54,24 @@ def rewrite(data: bytes) -> tuple[bytes, int]:
     return bytes(out), changed
 
 
-def main(paths):
+def main(paths: list[Path]) -> None:
     total = 0
     for p in paths:
-        b = Path(p).read_bytes()
+        b = p.read_bytes()
         nb, n = rewrite(b)
         if n:
-            Path(p).write_bytes(nb)
+            p.write_bytes(nb)
             print(f"  {n:4d}  {p}")
             total += n
     print(f"total literals rewritten: {total}")
 
 
 if __name__ == "__main__":
-    files = []
-    for root in sys.argv[1:]:
-        if Path(root).is_file():
+    files: list[Path] = []
+    for root in map(Path, sys.argv[1:]):
+        if root.is_file():
             files.append(root)
             continue
-        for dp, _, fns in os.walk(root):
-            files.extend(
-                os.path.join(dp, fn)  # noqa: PTH118
-                for fn in fns
-                if fn.endswith((".c", ".cpp", ".h", ".inl", ".hpp"))
-            )
+        for dp, _, fns in root.walk():
+            files.extend(dp / fn for fn in fns if fn.endswith((".c", ".cpp", ".h", ".inl", ".hpp")))
     main(files)

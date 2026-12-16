@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.15"
 # dependencies = []
@@ -25,7 +25,6 @@ so '.v4a' / '.m_Pos' resolve exactly as before and the layout is byte-for-byte
 unchanged. Scalar-typed anonymous structs are left untouched.
 """
 
-import os
 import re
 import sys
 from pathlib import Path
@@ -35,7 +34,7 @@ DECL = re.compile(
 )
 
 
-def is_scalar(t):
+def is_scalar(t: bytes) -> bool:
     t = t.replace(b"const", b"").strip()
     return t in (
         b"f32",
@@ -59,7 +58,7 @@ def is_scalar(t):
     )
 
 
-def match_brace(b, i):
+def match_brace(b: bytes, i: int) -> int:
     """b[i] must be '{'; return index just past the matching '}'."""
     assert b[i : i + 1] == b"{"
     depth, j = 0, i
@@ -75,12 +74,12 @@ def match_brace(b, i):
     raise ValueError("unbalanced")
 
 
-def process(path):
-    b = Path(path).read_bytes()
+def process(path: Path) -> int:
+    b = path.read_bytes()
     changed = 0
     # Repeatedly find the first un-unwrapped `struct {` directly inside a union.
     while True:
-        hit = None
+        hit: tuple[int, int, list[re.Match[bytes]]] | None = None
         for um in re.finditer(rb"\bunion\s*\{", b):
             try:
                 uend = match_brace(b, um.end() - 1)
@@ -112,19 +111,18 @@ def process(path):
                         if b[j : j + 1] == b";":
                             body = b[i + m.end() : send - 1]
                             decls = [d for d in body.split(b";") if d.strip()]
-                            parsed = [DECL.match(d + b";") for d in decls]
-                            ok = parsed and all(parsed)
-                            if ok:
+                            parsed = [p for d in decls if (p := DECL.match(d + b";"))]
+                            if parsed and len(parsed) == len(decls):
                                 scalars_only = all(is_scalar(p.group(1)) for p in parsed)
                                 if not scalars_only:
-                                    hit = (i, j + 1, decls, parsed)
+                                    hit = (i, j + 1, parsed)
                                     break
                 i += 1
             if hit:
                 break
         if not hit:
             break
-        s, e, decls, parsed = hit
+        s, e, parsed = hit
         # rebuild: one declaration per original, keeping trailing comments
         parts = []
         for p in parsed:
@@ -133,15 +131,15 @@ def process(path):
         b = b[:s] + b"\r\n".join(parts) + b[e:]
         changed += 1
     if changed:
-        Path(path).write_bytes(b)
+        path.write_bytes(b)
         print(f"  {changed:3d}  {path}")
     return changed
 
 
 total = 0
 for root in sys.argv[1:]:
-    for dp, _, fns in os.walk(root):
+    for dp, _, fns in Path(root).walk():
         for fn in sorted(fns):
             if fn.endswith((".h", ".inl", ".cpp")):
-                total += process(os.path.join(dp, fn))  # noqa: PTH118
+                total += process(dp / fn)
 print("total unwrapped:", total)

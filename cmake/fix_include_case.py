@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.15"
 # dependencies = []
@@ -19,18 +19,18 @@ from pathlib import Path
 INC = re.compile(rb'#\s*include\s+"([^"]+)"')
 
 
-def resolve(name, incdirs):
+def resolve(name: str, incdirs: list[Path]) -> Path | None:
     """Try name, then name.lower(), then case-insensitive search."""
     if Path(name).is_file():
-        return name
+        return Path(name)
     for d in incdirs:
-        cand = Path(d) / name
+        cand = d / name
         if cand.is_file():
-            return str(cand)
+            return cand
     return None
 
 
-def resolve_ci(target, searchdirs):
+def resolve_ci(target: str, searchdirs: list[Path]) -> tuple[str, Path] | None:
     """Case-insensitively resolve a quoted include target.
 
     Every path component is matched case-insensitively, not just the basename,
@@ -44,37 +44,38 @@ def resolve_ci(target, searchdirs):
         cur = sd
         ok = True
         for part in parts:
-            cand = os.path.join(cur, part)  # noqa: PTH118
-            if Path(cand).is_dir() or Path(cand).is_file():
+            cand = cur / part
+            if cand.is_dir() or cand.is_file():
                 cur = cand
                 continue
             low = part.lower()
             match = None
-            if Path(cur).is_dir():
-                for entry in Path(cur).iterdir():
+            if cur.is_dir():
+                for entry in cur.iterdir():
                     if entry.name.lower() == low:
                         match = entry.name
                         break
             if match is None:
                 ok = False
                 break
-            cur = os.path.join(cur, match)  # noqa: PTH118
-        if ok and (Path(cur).is_file() or Path(cur).is_dir()):
-            # Report the corrected target with the same relative shape.
+            cur /= match
+        if ok and (cur.is_file() or cur.is_dir()):
+            # Report the corrected target with the same relative shape. relpath folds a ".." part,
+            # Path.relative_to does not.
             fixed = os.path.relpath(cur, sd)
             return fixed.replace(os.sep, "/"), cur
     return None
 
 
-def process(path, incdirs):
-    b = Path(path).read_bytes()
-    hits = []
+def process(path: Path, incdirs: list[Path]) -> list[tuple[str, Path | None]]:
+    b = path.read_bytes()
+    hits: list[tuple[str, Path | None]] = []
 
-    def sub(m):
+    def sub(m: re.Match[bytes]) -> bytes:
         target = m.group(1).decode()
         if resolve(target, incdirs):
             return m.group(0)  # already correct
-        r = resolve_ci(target, [os.path.dirname(path), *incdirs])  # noqa: PTH120
+        r = resolve_ci(target, [path.parent, *incdirs])
         if r and r[0] != target:
             newtarget, realpath = r
             hits.append((target, realpath))
@@ -84,24 +85,24 @@ def process(path, incdirs):
 
     out = INC.sub(sub, b)
     if out != b:
-        Path(path).write_bytes(out)
+        path.write_bytes(out)
     return hits
 
 
-def main(roots):
+def main(roots: list[Path]) -> None:
     # Every argument is scanned AND searched, so one invocation covers the whole
     # project. An earlier version walked only argv[1] and treated the rest as
     # include dirs, which silently skipped every other tree.
-    incdirs = [r for r in roots if Path(r).is_dir()]
+    incdirs = [r for r in roots if r.is_dir()]
     fixed = missing = 0
     for root in roots:
-        if not Path(root).is_dir():
+        if not root.is_dir():
             continue
-        for dp, _, fns in os.walk(root):
+        for dp, _, fns in root.walk():
             for fn in sorted(fns):
                 if not fn.endswith((".c", ".cpp", ".h", ".inl")):
                     continue
-                p = os.path.join(dp, fn)  # noqa: PTH118
+                p = dp / fn
                 for target, real in process(p, incdirs):
                     if real:
                         print(f"  {target}  ->  {real}   ({p})")
@@ -113,4 +114,4 @@ def main(roots):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:])
+    main([Path(arg) for arg in sys.argv[1:]])

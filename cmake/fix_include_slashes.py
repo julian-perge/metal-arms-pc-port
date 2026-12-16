@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env -S uv run --script
 # /// script
 # requires-python = ">=3.15"
 # dependencies = []
@@ -11,19 +11,17 @@ work on every toolchain, and the include paths in CMake are already
 slash-separated.
 """
 
-import os
 import re
 import sys
 from pathlib import Path
 
 INC = re.compile(rb'(#\s*include\s+")([^"]*)(")')
-changed = 0
 
 
-def fix(p):
-    b = Path(p).read_bytes()
+def fix(p: Path) -> bool:
+    b = p.read_bytes()
 
-    def sub(m):
+    def sub(m: re.Match[bytes]) -> bytes:
         t = m.group(2)
         if b"\\" in t:
             changed_local = t.replace(b"\\", b"/")
@@ -32,14 +30,14 @@ def fix(p):
 
     out = INC.sub(sub, b)
     if out != b:
-        Path(p).write_bytes(out)
+        p.write_bytes(out)
     return out != b
 
 
 files = 0
 for root in sys.argv[1:]:
-    for dp, _, fns in os.walk(root):
+    for dp, _, fns in Path(root).walk():
         for fn in sorted(fns):
-            if fn.endswith((".c", ".cpp", ".h", ".inl")) and fix(str(Path(dp) / fn)):
+            if fn.endswith((".c", ".cpp", ".h", ".inl")) and fix(dp / fn):
                 files += 1
 print(f"files updated: {files}")
