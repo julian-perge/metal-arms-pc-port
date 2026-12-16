@@ -30,8 +30,6 @@
 #include "pc_mods.h"
 #include "faudio.h"
 
-#include <stdlib.h>
-#include <string.h>
 #include <math.h>
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -82,16 +80,7 @@ static u32 _uDestRectH = 0;
 //2 = stretch (fill, distort). Set from [Video] MovieScaling.
 int FMovie2_nScalingMode = 0;
 
-//Software scaler scratch: Bink copies its native frame here, then the frame
-//is scaled into the locked back buffer. D3D8 has no StretchRect and Bink's
-//copy flags only do 2x, so this is the portable path.
-static u8 *_pMovieScratch = NULL;
-static u32 _uMovieScratchW = 0;
-static u32 _uMovieScratchH = 0;
-static BOOL _bMovieScaleWarned = FALSE;
-static BOOL _bMovieGpuScaleLogged = FALSE;
-
-//R139: destination for the non-lockable (MSAA) back buffer path. A managed
+//Bink writes each frame here at its native size and the GPU scales it. A managed
 //texture survives device Reset and is lockable, which is all Bink needs.
 static IDirect3DTexture8 *_pMovieTexture = NULL;
 static u32 _uMovieTextureW = 0;
@@ -447,11 +436,6 @@ void fmovie2_Unload( void ) {
 	_bNextFrameReady = FALSE;
 	_nSkippedFrames = 0;
 	_bDestRectSet = FALSE;
-
-	free( _pMovieScratch );
-	_pMovieScratch = NULL;
-	_uMovieScratchW = 0;
-	_uMovieScratchH = 0;
 }
 
 
@@ -751,142 +735,6 @@ BOOL _SearchDirectories ( cchar *pszBasePath, BOOL bScanSubDirs,
 
 
 #if FANG_PLATFORM_WIN
-static void _MovieScaleFrame( const u8 *pSrc, u32 uSrcW, u32 uSrcH, u32 uSrcPitch,
-	const u8 *pDstBase, u32 uDstPitch, u32 uDstW, u32 uDstH )
-{
-	//Aspect-correct destination and source window.
-	f32 fScaleX, fScaleY, fSrcX0, fSrcY0, fStepX, fStepY;
-	s32 nDstX, nDstY, nDrawW, nDrawH;
-
-	if( FMovie2_nScalingMode == 2 ) {			//stretch
-		nDrawW = (s32)uDstW; nDrawH = (s32)uDstH;
-		nDstX = nDstY = 0;
-		fSrcX0 = fSrcY0 = 0.0f;
-		fStepX = (f32)uSrcW / (f32)uDstW;
-		fStepY = (f32)uSrcH / (f32)uDstH;
-	} else if( FMovie2_nScalingMode == 1 ) {		//fill (cover, crop)
-		f32 fScale = FMATH_MAX( (f32)uDstW / (f32)uSrcW, (f32)uDstH / (f32)uSrcH );
-		f32 fVisW = (f32)uDstW / fScale;
-		f32 fVisH = (f32)uDstH / fScale;
-		fSrcX0 = ( (f32)uSrcW - fVisW ) * 0.5f;
-		fSrcY0 = ( (f32)uSrcH - fVisH ) * 0.5f;
-		nDrawW = (s32)uDstW; nDrawH = (s32)uDstH;
-		nDstX = nDstY = 0;
-		fStepX = fVisW / (f32)uDstW;
-		fStepY = fVisH / (f32)uDstH;
-	} else {									//fit (preserve aspect)
-		f32 fScale = FMATH_MIN( (f32)uDstW / (f32)uSrcW, (f32)uDstH / (f32)uSrcH );
-		nDrawW = (s32)( (f32)uSrcW * fScale );
-		nDrawH = (s32)( (f32)uSrcH * fScale );
-		if( nDrawW < 1 ) nDrawW = 1;
-		if( nDrawH < 1 ) nDrawH = 1;
-		nDstX = ( (s32)uDstW - nDrawW ) / 2;
-		nDstY = ( (s32)uDstH - nDrawH ) / 2;
-		fSrcX0 = fSrcY0 = 0.0f;
-		fStepX = (f32)uSrcW / (f32)nDrawW;
-		fStepY = (f32)uSrcH / (f32)nDrawH;
-	}
-
-	//Precompute the horizontal samples once per frame.
-	s32 *pnIX0 = (s32 *)malloc( sizeof(s32) * (size_t)nDrawW );
-	s32 *pnIX1 = (s32 *)malloc( sizeof(s32) * (size_t)nDrawW );
-	s32 *pnFX  = (s32 *)malloc( sizeof(s32) * (size_t)nDrawW );
-	if( !pnIX0 || !pnIX1 || !pnFX ) {
-		free( pnIX0 ); free( pnIX1 ); free( pnFX );
-		return;
-	}
-	for( s32 x = 0; x < nDrawW; x++ ) {
-		f32 f = fSrcX0 + ( (f32)x + 0.5f ) * fStepX - 0.5f;
-		if( f < 0.0f ) f = 0.0f;
-		if( f > (f32)( uSrcW - 1 ) ) f = (f32)( uSrcW - 1 );
-		s32 i = (s32)f;
-		if( i >= (s32)uSrcW - 1 ) i = (s32)uSrcW - 2;
-		if( i < 0 ) i = 0;
-		s32 fx = (s32)( ( f - (f32)i ) * 256.0f );
-		if( fx < 0 ) fx = 0;
-		if( fx > 256 ) fx = 256;
-		pnIX0[x] = i;
-		pnIX1[x] = ( i + 1 < (s32)uSrcW ) ? i + 1 : i;
-		pnFX[x]  = fx;
-	}
-
-	for( s32 y = 0; y < nDrawH; y++ ) {
-		f32 f = fSrcY0 + ( (f32)y + 0.5f ) * fStepY - 0.5f;
-		if( f < 0.0f ) f = 0.0f;
-		if( f > (f32)( uSrcH - 1 ) ) f = (f32)( uSrcH - 1 );
-		s32 iy = (s32)f;
-		if( iy >= (s32)uSrcH - 1 ) iy = (s32)uSrcH - 2;
-		if( iy < 0 ) iy = 0;
-		s32 fy = (s32)( ( f - (f32)iy ) * 256.0f );
-		if( fy < 0 ) fy = 0;
-		if( fy > 256 ) fy = 256;
-
-		const u8 *pRow0 = pSrc + (size_t)iy * uSrcPitch;
-		const u8 *pRow1 = pSrc + (size_t)( ( iy + 1 < (s32)uSrcH ) ? iy + 1 : iy ) * uSrcPitch;
-		u8 *pOut = (u8 *)pDstBase + (size_t)( nDstY + y ) * uDstPitch + (size_t)nDstX * 4;
-
-		for( s32 x = 0; x < nDrawW; x++ ) {
-			const u8 *p00 = pRow0 + (size_t)pnIX0[x] * 4;
-			const u8 *p01 = pRow0 + (size_t)pnIX1[x] * 4;
-			const u8 *p10 = pRow1 + (size_t)pnIX0[x] * 4;
-			const u8 *p11 = pRow1 + (size_t)pnIX1[x] * 4;
-			s32 fx = pnFX[x], fyN = fy;
-			s32 w00 = (256 - fx) * (256 - fyN);
-			s32 w01 = fx * (256 - fyN);
-			s32 w10 = (256 - fx) * fyN;
-			s32 w11 = fx * fyN;
-			u8 *pD = pOut + (size_t)x * 4;
-			pD[0] = (u8)( ( p00[0]*w00 + p01[0]*w01 + p10[0]*w10 + p11[0]*w11 ) >> 16 );
-			pD[1] = (u8)( ( p00[1]*w00 + p01[1]*w01 + p10[1]*w10 + p11[1]*w11 ) >> 16 );
-			pD[2] = (u8)( ( p00[2]*w00 + p01[2]*w01 + p10[2]*w10 + p11[2]*w11 ) >> 16 );
-			pD[3] = 255;
-		}
-	}
-
-	free( pnIX0 ); free( pnIX1 ); free( pnFX );
-}
-
-//Ensure a native-size Bink scratch frame exists.
-static BOOL _MovieEnsureScratch( void )
-{
-	if( !_pMovieScratch || _uMovieScratchW != _hBink->Width || _uMovieScratchH != _hBink->Height ) {
-		free( _pMovieScratch );
-		_uMovieScratchW = _hBink->Width;
-		_uMovieScratchH = _hBink->Height;
-		_pMovieScratch = (u8 *)malloc( (size_t)_uMovieScratchW * _uMovieScratchH * 4 );
-	}
-	return _pMovieScratch != NULL;
-}
-
-//Decode the current Bink frame into the scratch buffer. Do this before the
-//destination is locked, so the lock is not held across the decoder.
-static BOOL _MovieCopyToScratch( DWORD dwBinkSurfaceType )
-{
-	if( !_MovieEnsureScratch() ) {
-		return FALSE;
-	}
-
-	BinkCopyToBuffer( _hBink, _pMovieScratch, (S32)( _uMovieScratchW * 4 ), _uMovieScratchH,
-		0, 0, dwBinkSurfaceType | BINKCOPYALL );
-	return TRUE;
-}
-
-//Black the whole destination, then scale the scratch frame into a sub-rect.
-//_MovieScaleFrame() writes only the aspect-correct part; the blacking is what
-//makes the fit/fill bars. R146: the loading screen uses the sub-rect to keep
-//the movie inside the 4:3 authored canvas so the text stays in the bars.
-static void _MovieScaleScratchIntoRect( u8 *pDst, u32 uDstPitch, u32 uDstW, u32 uDstH,
-	u32 uRectL, u32 uRectT, u32 uRectW, u32 uRectH )
-{
-	memset( pDst, 0, (size_t)uDstPitch * uDstH );
-	if( uRectW == 0 || uRectH == 0 ) {
-		return;
-	}
-	u8 *pSub = pDst + (size_t)uRectT * uDstPitch + (size_t)uRectL * 4;
-	_MovieScaleFrame( _pMovieScratch, _uMovieScratchW, _uMovieScratchH, _uMovieScratchW * 4,
-		(const u8 *)pSub, uDstPitch, uRectW, uRectH );
-}
-
 //A managed texture survives a device Reset without any extra callback and is
 //lockable, which is exactly what the Bink copy needs.
 static BOOL _MovieTextureEnsure( u32 uW, u32 uH )
@@ -913,8 +761,9 @@ static BOOL _MovieTextureEnsure( u32 uW, u32 uH )
 	return TRUE;
 }
 
-//Draw the movie texture over the whole back buffer. The draw is bracketed by
-//a D3DSBT_ALL state block so the engine's own state cache is not disturbed;
+//Black the whole back buffer and draw the movie texture into the given rect of
+//it. The rest stays black, which makes the fit bars. The draw is bracketed by a
+//D3DSBT_ALL state block so the engine's own state cache is not disturbed;
 //the back buffer and viewport are restored explicitly as well.
 static BOOL _MovieDrawQuad( IDirect3DTexture8 *pTexture, u32 uBackW, u32 uBackH,
 	f32 fDstL, f32 fDstT, f32 fDstR, f32 fDstB,
@@ -948,6 +797,7 @@ static BOOL _MovieDrawQuad( IDirect3DTexture8 *pTexture, u32 uBackW, u32 uBackH,
 
 	D3DVIEWPORT8 oViewport = { 0, 0, uBackW, uBackH, 0.0f, 1.0f };
 	FDX8_pDev->SetViewport( &oViewport );
+	FDX8_pDev->Clear( 0, NULL, D3DCLEAR_TARGET, 0xFF000000, 1.0f, 0 );
 
 	FDX8_pDev->SetVertexShader( D3DFVF_XYZRHW | D3DFVF_TEX1 | D3DFVF_TEXCOORDSIZE2(0) );
 	FDX8_pDev->SetPixelShader( 0 );
@@ -979,13 +829,15 @@ static BOOL _MovieDrawQuad( IDirect3DTexture8 *pTexture, u32 uBackW, u32 uBackH,
 	}
 
 	//D3D8 has no sampler-state objects; filtering lives in the texture stage.
-	//R147: the loading-screen path now scales the native movie texture on the
-	//GPU, so use linear filtering instead of the old 1:1 point sample.
 	FDX8_pDev->SetTextureStageState( 0, D3DTSS_MINFILTER, D3DTEXF_LINEAR );
 	FDX8_pDev->SetTextureStageState( 0, D3DTSS_MAGFILTER, D3DTEXF_LINEAR );
 	FDX8_pDev->SetTextureStageState( 0, D3DTSS_MIPFILTER, D3DTEXF_NONE );
 	FDX8_pDev->SetTextureStageState( 0, D3DTSS_ADDRESSU, D3DTADDRESS_CLAMP );
 	FDX8_pDev->SetTextureStageState( 0, D3DTSS_ADDRESSV, D3DTADDRESS_CLAMP );
+
+	//D3D8 puts the centre of a pixel at whole coordinates, so without this the
+	//picture is half a pixel off to the right and down.
+	fDstL -= 0.5f; fDstT -= 0.5f; fDstR -= 0.5f; fDstB -= 0.5f;
 
 	struct { f32 x, y, z, rhw, u, v; } aVertices[4] = {
 		{ fDstL, fDstT, 0.0f, 1.0f, fU0, fV0 },
@@ -1020,43 +872,32 @@ static BOOL _MovieDrawQuad( IDirect3DTexture8 *pTexture, u32 uBackW, u32 uBackH,
 	return SUCCEEDED( hr );
 }
 
-//R147: copy the native-size Bink frame into a native-size texture and let the
-//GPU do the scale. The old path bilinearly scaled every movie frame on the CPU
-//into a full-screen texture; at 1080p that cost ~33 ms per frame and stretched
-//the wrappers load to the movie's run time.
+//Copy the Bink frame into a texture of its own size and let the GPU scale it.
+//Scaling on the CPU took longer than a movie frame lasts at 3840x2160.
 static BOOL _MovieDrawNativeTexture( u32 uBackW, u32 uBackH,
 	s32 nDstL, s32 nDstT, u32 nDstW, u32 nDstH )
 {
 	if( nDstW == 0 || nDstH == 0 ) {
 		return TRUE;
 	}
-	if( !_MovieEnsureScratch() ) {
-		return FALSE;
-	}
-	if( !_MovieCopyToScratch( BINKSURFACE32 ) ) {
-		return FALSE;
-	}
-	if( !_MovieTextureEnsure( _uMovieScratchW, _uMovieScratchH ) ) {
+	if( !_MovieTextureEnsure( _hBink->Width, _hBink->Height ) ) {
 		return FALSE;
 	}
 
 	D3DLOCKED_RECT LockedTex;
 	if( FAILED( _pMovieTexture->LockRect( 0, &LockedTex, NULL, 0 ) ) ) {
-		DEVPRINTF( "[ FMOVIE2 ] Error : Failed Lock of the native movie texture!\n" );
+		DEVPRINTF( "[ FMOVIE2 ] Error : Failed Lock of the movie texture!\n" );
 		return FALSE;
 	}
-	for( u32 y = 0; y < _uMovieScratchH; y++ ) {
-		memcpy( (u8 *)LockedTex.pBits + (size_t)y * (size_t)LockedTex.Pitch,
-			_pMovieScratch + (size_t)y * (size_t)_uMovieScratchW * 4,
-			(size_t)_uMovieScratchW * 4 );
-	}
+	BinkCopyToBuffer( _hBink, LockedTex.pBits, LockedTex.Pitch, _hBink->Height,
+		0, 0, BINKSURFACE32 | BINKCOPYALL );
 	if( FAILED( _pMovieTexture->UnlockRect( 0 ) ) ) {
-		DEVPRINTF( "[ FMOVIE2 ] Error : Failed Unlock of the native movie texture!\n" );
+		DEVPRINTF( "[ FMOVIE2 ] Error : Failed Unlock of the movie texture!\n" );
 		return FALSE;
 	}
 
-	const f32 fSrcW = (f32)_uMovieScratchW;
-	const f32 fSrcH = (f32)_uMovieScratchH;
+	const f32 fSrcW = (f32)_hBink->Width;
+	const f32 fSrcH = (f32)_hBink->Height;
 	f32 fDstL = (f32)nDstL, fDstT = (f32)nDstT;
 	f32 fDstR = (f32)nDstL + (f32)nDstW;
 	f32 fDstB = (f32)nDstT + (f32)nDstH;
@@ -1096,8 +937,6 @@ BOOL _BltWinFrame( void ) {
 	//centred destination instead of being pasted 1:1 in the middle.
 
 	IDirect3DSurface8 *pDX8BackBuffer;
-	D3DLOCKED_RECT LockedRect;
-	DWORD dwBinkSurfaceType;
 	D3DSURFACE_DESC BackBufferSurfaceDesc;
 
 	if( FAILED( FDX8_pDev->GetBackBuffer( 0, D3DBACKBUFFER_TYPE_MONO, &pDX8BackBuffer ) ) ) {
@@ -1105,12 +944,12 @@ BOOL _BltWinFrame( void ) {
 		return FALSE;
 	}
 
-	dwBinkSurfaceType = BinkDX8SurfaceType( pDX8BackBuffer );
 	if( FAILED( pDX8BackBuffer->GetDesc( &BackBufferSurfaceDesc ) ) ) {
 		DEVPRINTF( "[ FMOVIE2 ] Error : Could not get DX8 Backbuffer Description!\n");
         pDX8BackBuffer->Release();
 		return FALSE;
 	}
+	pDX8BackBuffer->Release();
 
 	//R146: default to the full back buffer. The loading screen sets a 4:3
 	//destination rect so the movie is pillarboxed with the rest of the UI.
@@ -1142,101 +981,8 @@ BOOL _BltWinFrame( void ) {
 		}
 	}
 
-	//R147: a destination rect means the loading screen. Scale the native-size
-	//movie texture on the GPU instead of bilinearly scaling every frame into a
-	//full-screen texture on the CPU. The old path made the wrappers load last
-	//as long as the loading movie.
-	if( _bDestRectSet ) {
-		pDX8BackBuffer->Release();
-		if( !_bMovieGpuScaleLogged ) {
-			DEVPRINTF( "[ FMOVIE2 ] R147: GPU movie scaling for destination rect.\n" );
-			_bMovieGpuScaleLogged = TRUE;
-		}
-		return _MovieDrawNativeTexture( BackBufferSurfaceDesc.Width,
-			BackBufferSurfaceDesc.Height, nDstL, nDstT, nDstW, nDstH );
-	}
-
-	//R139: MSAA makes the back buffer non-lockable by definition. Bink needs a
-	//CPU-writable destination, so decode into a managed texture and draw that
-	//as one full-screen quad. The texture is always 32-bit, so this path skips
-	//the b32/centred fallback below.
-	if( !FDX8Vid_bBackBufferLockable ) {
-		pDX8BackBuffer->Release();
-
-		if( !_MovieTextureEnsure( BackBufferSurfaceDesc.Width, BackBufferSurfaceDesc.Height ) ) {
-			return FALSE;
-		}
-		if( !_MovieCopyToScratch( BINKSURFACE32 ) ) {
-			return FALSE;
-		}
-
-		D3DLOCKED_RECT LockedTex;
-		if( FAILED( _pMovieTexture->LockRect( 0, &LockedTex, NULL, 0 ) ) ) {
-			DEVPRINTF( "[ FMOVIE2 ] Error : Failed Lock of the movie texture!\n" );
-			return FALSE;
-		}
-
-		_MovieScaleScratchIntoRect( (u8 *)LockedTex.pBits, (u32)LockedTex.Pitch,
-			BackBufferSurfaceDesc.Width, BackBufferSurfaceDesc.Height,
-			(u32)nDstL, (u32)nDstT, nDstW, nDstH );
-
-		if( FAILED( _pMovieTexture->UnlockRect( 0 ) ) ) {
-			DEVPRINTF( "[ FMOVIE2 ] Error : Failed Unlock of the movie texture!\n" );
-			return FALSE;
-		}
-
-		return _MovieDrawQuad( _pMovieTexture,
-			BackBufferSurfaceDesc.Width, BackBufferSurfaceDesc.Height,
-			0.0f, 0.0f, (f32)BackBufferSurfaceDesc.Width, (f32)BackBufferSurfaceDesc.Height,
-			0.0f, 0.0f, 1.0f, 1.0f );
-	}
-
-	//The software path assumes a 32-bit back buffer, which is what Bink's
-	//BINKSURFACE32 copy and the rest of this port use. Fall back to the old
-	//centred copy otherwise.
-	BOOL b32 = ( BackBufferSurfaceDesc.Format == D3DFMT_X8R8G8B8 ||
-				 BackBufferSurfaceDesc.Format == D3DFMT_A8R8G8B8 );
-	if( !b32 ) {
-		if( !_bMovieScaleWarned ) {
-			DEVPRINTF( "[ FMOVIE2 ] Warning : back buffer is not 32-bit; movies are not scaled.\n" );
-			_bMovieScaleWarned = TRUE;
-		}
-		if( FAILED( pDX8BackBuffer->LockRect( &LockedRect, NULL, NULL ) ) ) {
-			pDX8BackBuffer->Release();
-			return FALSE;
-		}
-		u32 uX = ( nDstW > _hBink->Width ) ? ( (u32)nDstL + ( nDstW - _hBink->Width ) / 2 ) : (u32)nDstL;
-		u32 uY = ( nDstH > _hBink->Height ) ? ( (u32)nDstT + ( nDstH - _hBink->Height ) / 2 ) : (u32)nDstT;
-		BinkCopyToBuffer( _hBink, LockedRect.pBits, LockedRect.Pitch, _hBink->Height,
-			uX, uY, dwBinkSurfaceType | BINKCOPYALL );
-		pDX8BackBuffer->UnlockRect();
-		pDX8BackBuffer->Release();
-		return TRUE;
-	}
-
-	if( !_MovieCopyToScratch( dwBinkSurfaceType ) ) {
-		pDX8BackBuffer->Release();
-		return FALSE;
-	}
-
-	if( FAILED( pDX8BackBuffer->LockRect( &LockedRect, NULL, NULL ) ) ) {
-		DEVPRINTF( "[ FMOVIE2 ] Error : Failed Lock of Backbuffer!\n");
-        pDX8BackBuffer->Release();
-		return FALSE;
-	}
-
-	_MovieScaleScratchIntoRect( (u8 *)LockedRect.pBits, (u32)LockedRect.Pitch,
-		BackBufferSurfaceDesc.Width, BackBufferSurfaceDesc.Height,
-		(u32)nDstL, (u32)nDstT, nDstW, nDstH );
-
-	if( FAILED( pDX8BackBuffer->UnlockRect() ) ) {
-		DEVPRINTF( "[ FMOVIE2 ] Error : Failed Unlock of Backbuffer!\n");
-        pDX8BackBuffer->Release();
-		return FALSE;
-	}
-
-	pDX8BackBuffer->Release();
-	return TRUE;
+	return _MovieDrawNativeTexture( BackBufferSurfaceDesc.Width,
+		BackBufferSurfaceDesc.Height, nDstL, nDstT, nDstW, nDstH );
 }
 #endif
 

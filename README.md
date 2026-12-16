@@ -248,9 +248,11 @@ the state in the file takes the place of the pad of port 0; and
 `MA_CAPTURE_DIR` writes no picture while MSAA is on, because a multisampled
 back buffer cannot be read.
 
-`tools/check_windows_build.sh` cross-compiles `ma_win.exe` on the Mac with
-mingw-w64. It proves that the Windows build still compiles and links. It does
-not run the exe.
+`tools/check_windows_build.sh` cross-compiles `ma_win.exe` with mingw-w64, on the
+Mac or in MSYS2 on the Windows PC. It builds two of them, with no optimization in
+`build/check-windows` and as `RelWithDebInfo`, the build type of a release, in
+`build/check-windows-release`. It fails when one of them does not compile and link.
+It does not run them.
 
 `tools/check_windows_title.sh` runs in MSYS2 bash on the Windows PC, after the
 build script. It starts `build/check-windows/ma_win.exe` in the `play` launch
@@ -260,6 +262,12 @@ runs `shots-compare diff` on the box of the logo against
 `tools/reference/title-windows.png`, and passes when `differing_ratio` is at or
 below the limit in `tools/windows_drive.py`. It needs `uv` and `shots-compare`
 on PATH.
+
+`tools/check_windows_title.sh level` walks with each of the two exes from the menus
+into the first campaign level (`WEDMmines01`), and passes when the log names the level
+and a lit frame of it has at least 100 draw calls. The frames and logs go to
+`build/evidence/level-check-windows.*` and `level-check-windows-release.*`. Exe paths
+after `level` replace the two exes.
 
 `tools/check_python.sh` runs the format, lint and type checks on every Python file.
 
@@ -299,9 +307,7 @@ of the Xbox build, as on the Xbox. The game ignores the old keys in an existing
 `user-data/ma_win.ini`.
 
 `MSAA` is requested, not forced: `4` uses 4x only if the driver reports it,
-otherwise the highest smaller level, and `0` stays off. With MSAA enabled,
-movies are presented through an off-screen texture because a multisampled D3D8
-back buffer cannot be locked; that switch is automatic. Default is off.
+otherwise the highest smaller level, and `0` stays off. Default is off.
 
 The launcher shows the same setting next to Resolution. Its **Start Dev**
 button starts in development mode with the log enabled, for machines where
