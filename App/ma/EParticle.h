@@ -97,6 +97,7 @@ public:
 	BOOL StartEmission( FParticle_DefHandle_t hParticleDef, f32 fUnitIntensity=1.0f, f32 fDuration=-1.0f, BOOL bReduceIntensityWithTime=FALSE );
 	void StopEmission( BOOL bImmediately=FALSE );
 	void EnableEmission( BOOL bEnable );
+	FINLINE void EnableBurstSound( BOOL bEnable ) { FASSERT( IsCreated() ); fparticle_EnableBurstSound( m_hEmitter, bEnable ); }	// until the next StartEmission()
 	void SetUnitIntensity( f32 fUnitIntensity );
 	FINLINE f32  GetUnitIntensity( void ) { FASSERT( IsCreated() ); return m_fUnitIntensity; }
 

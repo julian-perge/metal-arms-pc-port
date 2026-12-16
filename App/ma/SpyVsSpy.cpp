@@ -6335,7 +6335,7 @@ void CSpyVsSpy::TakeControlFromPlayer( BOOL bTake, BOOL bCanSkip/* = FALSE*/ ) {
 		game_LeaveLetterbox( FALSE );
 	} else {
 		game_LeaveLetterbox( FALSE );
-		game_EnterLetterbox( NULL, FALSE, bCanSkip );
+		game_EnterLetterbox( FALSE, bCanSkip );
 		CPlayer::m_pCurrent->DisableEntityControl();
 		aibrainman_Activate( Player_aPlayer[0].m_pEntityCurrent->AIBrain() );
 	}

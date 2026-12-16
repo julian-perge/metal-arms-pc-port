@@ -3963,7 +3963,7 @@ void CMAST_CamAnimWrapper::CamAnim_Start( CFCamAnimInst* pCamAnimInst, BOOL bLet
 		CBot::DisableBotDamageGlobally();
 	}
 	CBot::SetCutscenePlaying( TRUE );
-	game_EnterLetterbox( pCamAnimInst->GetCamAnim()->szName, bLetterBoxImmediate );
+	game_EnterLetterbox( bLetterBoxImmediate );
 }
 
 
@@ -4995,17 +4995,8 @@ cell AMX_NATIVE_CALL CMAST_Checkpoint::Checkpoint_Save2(AMX *pAMX, cell *aParams
 cell AMX_NATIVE_CALL CMAST_GameWrapper::Game_BeginCutScene(AMX *pAMX, cell *aParams)
 {
 	SCRIPT_CHECK_NUM_PARAMS( "Game_BeginCutScene", 1 );
-	char szTitle[100] = "";
-	if (aParams[1])
-	{
-		FillStringFromCell(szTitle, 99, pAMX, aParams[1]);
-		game_BeginCutScene(szTitle);
-	}
-	else
-	{
-		game_BeginCutScene();
-	}
-	
+	game_BeginCutScene();
+
 	return((cell)(0));
 }
 
