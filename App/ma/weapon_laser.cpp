@@ -34,6 +34,7 @@
 #include "fcamera.h"
 #include "ItemInst.h"
 #include "LaserBeam.h"
+#include "eparticlepool.h"
 #include "fsndfx.h"
 #include "fsound.h"
 #include "Ai/AIEnviro.h"
@@ -876,6 +877,30 @@ static void _SpawnLaserOneShotParticle( FParticle_DefHandle_t hParticleDef,
 }
 
 
+// Retail 0x00140700: an emitter of the entity pool burns at the impact for fSecs and fades out.
+// The authored defs (Laser04, LsrSmoke2, LsrSmoke4) burst forever, so a plain emitter never ends.
+static void _SpawnTimedImpactParticle( FParticle_DefHandle_t hParticleDef,
+									   const FCollImpact_t *pImpact,
+									   f32 fUnitIntensity,
+									   f32 fSecs ) {
+	if( hParticleDef == FPARTICLE_INVALID_HANDLE ) {
+		return;
+	}
+
+	CEParticle *pEParticle = eparticlepool_GetEmitter();
+	if( pEParticle == NULL ) {
+		return;
+	}
+
+	CFMtx43A Mtx;
+	Mtx.UnitMtxFromUnitVec( &pImpact->UnitFaceNormal );
+	Mtx.m_vPos = pImpact->ImpactPoint;
+
+	pEParticle->StartEmission( hParticleDef, fUnitIntensity, fSecs, TRUE );
+	pEParticle->Relocate_RotXlatFromUnitMtx_WS_NewScale_WS( &Mtx, 1.0f, FALSE );
+}
+
+
 void CWeaponLaser::_TracerKilledCallback( TracerDef_t *pTracerDef, TracerKillReason_e nKillReason, const FCollImpact_t *pImpact ) {
 	// [ma] TEMP r17: which kill reasons fire at all (are tracers hitting anything?).
 	{
@@ -1082,22 +1107,8 @@ void CWeaponLaser::_TracerKilledCallback( TracerDef_t *pTracerDef, TracerKillRea
 		}
 
 		if( pCollMaterial->IsBlastDecalEnabled() ) {
-			if( UserProps.hRetailBurstAttachParticle1 ) {
-				FParticle_EmitterHandle_t hAttach = fparticle_SpawnEmitter(
-					UserProps.hRetailBurstAttachParticle1, pImpact->ImpactPoint.v3,
-					&pImpact->UnitFaceNormal.v3, 1.0f );
-				if( hAttach ) {
-					fparticle_SetDurationMultiplier( hAttach, 1.0f + 2.0f * (f32)nTier );
-				}
-			}
-			if( UserProps.hRetailBurstAttachParticle2 ) {
-				FParticle_EmitterHandle_t hAttach = fparticle_SpawnEmitter(
-					UserProps.hRetailBurstAttachParticle2, pImpact->ImpactPoint.v3,
-					&pImpact->UnitFaceNormal.v3, 1.0f );
-				if( hAttach ) {
-					fparticle_SetDurationMultiplier( hAttach, 1.0f + 4.0f * (f32)nTier );
-				}
-			}
+			_SpawnTimedImpactParticle( UserProps.hRetailBurstAttachParticle1, pImpact, fTierIntensity, 1.0f + 2.0f * fTierIntensity );
+			_SpawnTimedImpactParticle( UserProps.hRetailBurstAttachParticle2, pImpact, fTierIntensity, 1.0f + 4.0f * fTierIntensity );
 		}
 
 		if( UserProps.hRetailEndParticle ) {
@@ -1981,3 +1992,5 @@ void CWeaponLaser::ClassHierarchyResetToState( void ) {
 void CWeaponLaser::NotifyAmmoMightHaveChanged( void ) {
 
 }
+
+
