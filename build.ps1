@@ -9,6 +9,7 @@ if (-not (Test-Path -LiteralPath $msysEnv)) {
     [Console]::Error.WriteLine('Install it from https://www.msys2.org, or set MSYS2_ROOT to its folder. Then install the packages that docs/building.md names.')
     exit 1
 }
-$script = "$PSScriptRoot/build.sh".Replace('\', '/')
-& $msysEnv MSYSTEM=MINGW32 MSYS2_PATH_TYPE=minimal /usr/bin/bash -l $script
+# The script has no path on the command line, because MSYS2 drops an apostrophe in an argument (C:\Users\O'Brien).
+Set-Location -LiteralPath $PSScriptRoot
+& $msysEnv MSYSTEM=MINGW32 MSYS2_PATH_TYPE=minimal CHERE_INVOKING=1 /usr/bin/bash -l ./build.sh
 exit $LASTEXITCODE

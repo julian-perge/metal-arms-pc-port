@@ -43,8 +43,8 @@ The result is `build/windows/ma_win.exe`. The script does three things:
 3. It compiles and links `ma_win.exe`. The exe needs no DLL of MSYS2. GCC prints a warning about
    `-Wno-pointer-to-int-cast` for each file. It is harmless.
 
-Run it again after you pull changes: it compiles only what changed. When the pull moved the submodule,
-run `git submodule update` first.
+Run it again after you pull changes: it compiles only what changed. After each pull, run
+`git submodule update` in an MSYS2 shell in the repo folder. The script does not update a submodule that is already there.
 
 ## Start the game
 
