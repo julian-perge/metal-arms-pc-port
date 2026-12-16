@@ -307,9 +307,7 @@ of the Xbox build, as on the Xbox. The game ignores the old keys in an existing
 `user-data/ma_win.ini`.
 
 `MSAA` is requested, not forced: `4` uses 4x only if the driver reports it,
-otherwise the highest smaller level, and `0` stays off. With MSAA enabled,
-movies are presented through an off-screen texture because a multisampled D3D8
-back buffer cannot be locked; that switch is automatic. Default is off.
+otherwise the highest smaller level, and `0` stays off. Default is off.
 
 The launcher shows the same setting next to Resolution. Its **Start Dev**
 button starts in development mode with the log enabled, for machines where
