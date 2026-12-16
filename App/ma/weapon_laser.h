@@ -154,8 +154,8 @@ private:
 		f32 fAimPerturbBurst;
 
 		// Retail L2 charge/burst timing, energy and burst tracer shape.
-		// Columns (0-based): 34 (cooldown), 35 (pre-charge delay), 36
-		// (charge time), 38/40 (ready and post-burst energy), 21-23 (burst
+		// Columns (0-based): 33 (cooldown), 34 (pre-charge delay), 35
+		// (charge time), 37/39 (ready and post-burst energy), 20-22 (burst
 		// shape).
 		f32 fRetailBurstCooldown;
 		f32 fRetailChargeDelay;

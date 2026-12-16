@@ -301,7 +301,7 @@ const FGameData_TableEntry_t CWeaponLaser::m_aUserPropVocab[] = {
 	sizeof( f32 ), F32_DATATABLE_0, F32_DATATABLE_1,
 
 	// L2 charge/burst timings, energy and burst tracer shape (retail
-	// columns 34-36, 38-40, 21-23). These are per-EUK values.
+	// columns 33-35, 37, 39, 20-22). These are per-EUK values.
 	FGAMEDATA_VAR_TYPE_FLOAT|
 	FGAMEDATA_FLAGS_FLOAT_X | FGAMEDATA_FLAGS_FLOAT_CLAMP_AND_GO,
 	sizeof( f32 ), F32_DATATABLE_0, F32_DATATABLE_1000,	// fRetailBurstCooldown
