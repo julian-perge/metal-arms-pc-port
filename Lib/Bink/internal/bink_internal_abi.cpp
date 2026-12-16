@@ -270,8 +270,8 @@ void audioSetVolume(Movie* movie, S32 volume) {
   AudioRing& audio = movie->audio;
   if (volume < 0) volume = 0;
   if (volume > 32768) volume = 32768;
-  /* The buffer plays what it holds at the new volume, so MA_SOUND_PEAKS drops the peak it measured at the old one. */
-  if (volume != audio.volume) g_peakLevel = 0.0f;
+  /* The buffer plays what it holds at the new volume, so MA_SOUND_PEAKS moves the peak it measured to that volume. */
+  if (audio.volume > 0) g_peakLevel *= static_cast<float>(volume) / audio.volume;
   audio.volume = volume;
   if (!audio.available || !audio.buffer) return;
 
