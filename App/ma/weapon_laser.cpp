@@ -897,6 +897,7 @@ static void _SpawnTimedImpactParticle( FParticle_DefHandle_t hParticleDef,
 	Mtx.m_vPos = pImpact->ImpactPoint;
 
 	pEParticle->StartEmission( hParticleDef, fUnitIntensity, fSecs, TRUE );
+	pEParticle->EnableBurstSound( TRUE );	// retail 0x00140783, the sparks of Laser04
 	pEParticle->Relocate_RotXlatFromUnitMtx_WS_NewScale_WS( &Mtx, 1.0f, FALSE );
 }
 
