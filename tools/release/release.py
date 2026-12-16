@@ -24,16 +24,18 @@ package  Builds the optimized ma_win.exe in build/release-windows, or takes --ex
                                       it: no later build can resolve a crash address of this one.
            commit.txt                 the commit that the exe was built from
          It checks the zip and publishes nothing.
-publish  Refuses a work tree with changes, a HEAD that is not origin/master, a tag or a release
-         that exists, and a version without release notes in tools/release/notes/<version>.md. Then
-         it runs package, unless dist/ holds the package that package built from HEAD. It checks
-         the zip again and makes the GitHub release of HEAD with the zip and SHA256SUMS.txt. GitHub
-         makes the tag. --dry-run does all of that except the last step: it prints the gh command.
-         --draft leaves the release a draft, to be published on GitHub after a review.
+publish  Refuses a work tree with changes or untracked files, a HEAD that is not origin/master, a
+         tag or a release that exists, and a version without release notes in
+         tools/release/notes/<version>.md of HEAD. Then it runs package, unless dist/ holds the
+         package that package built from HEAD. It checks the zip and the .dbg again and makes the
+         GitHub release of HEAD with the zip and SHA256SUMS.txt. GitHub makes the tag. --dry-run
+         does all of that except the last step: it prints the gh command. --draft leaves the
+         release a draft, to be published on GitHub after a review.
 
 Refused in a zip: a file that is not one of the three above, one of them missing, a game file, and
 an exe that is not a 32-bit Windows program, holds debug information or a symbol table, loads a DLL
-that Windows does not have, or was built as another version.
+that Windows does not have, holds the path of your home folder or of this repo, or was built as
+another version.
 
 The build needs cmake, ninja and the 32-bit mingw-w64 compiler. MA_TOOLS names the folder that holds
 bin/i686-w64-mingw32-gcc. The default is C:/msys64/mingw32.
@@ -65,9 +67,11 @@ VERSION_SOURCE = ROOT / "App" / "ma" / "win" / "main_win.cpp"
 LICENSE_SOURCE = ROOT / "Lib" / "Bink" / "internal" / "LICENSE-unbikit.md"
 
 NAME = "MetalArmsPC"
-EXE = f"{NAME}/ma_win.exe"
-LICENSE = f"{NAME}/LICENSE-unbikit.txt"
-README = f"{NAME}/README.txt"
+# The zip has no top folder, like the zips of tvall43's port. An update is an unzip over the old
+# folder, and with a top folder the new exe would not see the old saves and settings.
+EXE = "ma_win.exe"
+LICENSE = "LICENSE-unbikit.txt"
+README = "README.txt"
 SUMS = "SHA256SUMS.txt"
 
 GAME_FILE = re.compile(
@@ -99,15 +103,17 @@ You need your own Xbox disc of the game, USA release, as a disc image (.iso or .
 This package holds no game data.
 
 Start
-  1. Unzip the MetalArmsPC folder to a place where you can write, not Program Files.
+  1. Make a folder where you can write, not in Program Files, and unzip all files into it.
   2. Start ma_win.exe and press "Extract from ISO..." to read the game out of your disc image.
      If you have the disc contents already, put them in a folder named assets beside
      ma_win.exe, so that assets\\mettlearms_xb.mst exists.
   3. Press Start.
 
 Update from an older version
-  Unzip over the old folder. Your settings and saves stay. Profiles and an ma_win.ini that an
-  older version kept beside ma_win.exe move into user-data at the first start.
+  Quit the game. Unzip all files into the folder that holds the old ma_win.exe, and replace the
+  files there. Windows suggests a new folder, so pick the old one yourself. Your settings and saves
+  stay. Profiles and an ma_win.ini that an older version kept beside ma_win.exe or in saves move
+  into user-data at the first start.
 
 Settings and saves
   user-data\\ma_win.ini   settings
@@ -161,8 +167,23 @@ def git(*arguments: str) -> str:
     return result.stdout.strip()
 
 
-def has_changes() -> bool:
-    return bool(git("status", "--porcelain", "--untracked-files=no"))
+def changes() -> str:
+    """Returns the changed and the untracked files, one line each. The build could read both."""
+    return git("status", "--porcelain", "--untracked-files=normal")
+
+
+def source_state() -> str:
+    """Returns HEAD, and says so when the work tree is not the same as HEAD."""
+    return git("rev-parse", "HEAD") + (" with changes" if changes() else "")
+
+
+def github_repo() -> str:
+    """Returns owner/name of origin. This reads the URL as configured, without insteadOf."""
+    origin = git("config", "--get", "remote.origin.url")
+    found = re.fullmatch(
+        r"(?:git@github\.com:|https://github\.com/)([\w.-]+/[\w.-]+?)(?:\.git)?/?", origin
+    )
+    return found[1] if found else refuse(f"origin is {origin}, which is not a GitHub repo")
 
 
 def check_version(version: str) -> None:
@@ -181,6 +202,10 @@ def package_zip(version: str) -> Path:
     return package_folder(version) / f"{NAME}-{version}.zip"
 
 
+def package_dbg(version: str) -> Path:
+    return package_folder(version) / f"ma_win_{version}.dbg"
+
+
 # Each function named *_refusals returns its refusals, one line each.
 
 
@@ -197,12 +222,26 @@ def has_debug_information(pe: pefile.PE, exe: bytes) -> bool:
     """Looks for DWARF sections. A name of more than 8 characters is /<offset in a string table>."""
     table = pe.FILE_HEADER.PointerToSymbolTable + 18 * pe.FILE_HEADER.NumberOfSymbols
     for section in pe.sections:
-        name = section.Name.rstrip(b"\0")
+        # pefile sets Name from its table of field names, so ty does not see it.
+        name = section.Name.rstrip(b"\0")  # ty: ignore[missing-union-attribute]
         if name.startswith(b"/"):
             name = exe[table + int(name[1:]) :].split(b"\0", 1)[0]
         if name.startswith((b".debug", b".zdebug")):
             return True
     return False
+
+
+def private_path_refusals(exe: bytes) -> list[str]:
+    """Looks for the home folder and the repo folder, with each slash, in narrow and wide text."""
+    text = re.sub(rb"[\\/]+", b"/", exe.replace(b"\0", b"")).lower()
+    refusals = []
+    for name, folder in (("home folder", Path.home()), ("repo folder", ROOT)):
+        path = folder.as_posix()
+        # MSYS2 programs write C:/Users as /c/Users.
+        forms = {path, re.sub(r"^(\w):", r"/\1", path)}
+        if any(form.encode().lower() in text for form in forms):
+            refusals.append(f"ma_win.exe holds the path of your {name}, {path}")
+    return refusals
 
 
 def exe_refusals(exe: bytes, version: str) -> list[str]:
@@ -232,6 +271,7 @@ def exe_refusals(exe: bytes, version: str) -> list[str]:
         for dll in sorted({entry.dll.decode() for entry in imports})
         if dll.lower() not in WINDOWS_DLLS
     ]
+    refusals += private_path_refusals(exe)
     if f"{version}\0".encode() not in exe:
         refusals.append(f"ma_win.exe was not built as {version}")
     return refusals
@@ -259,8 +299,8 @@ def check_zip(zip_path: Path) -> None:
         refuse(f"{zip_path} cannot be read: {error}")
     failed = verdict("the zip holds the files of a release and no other", file_refusals(names))
     if exe is not None:
-        passed = f"ma_win.exe is {version[1]}, 32-bit, stripped, and loads only DLLs of Windows"
-        failed += verdict(passed, exe_refusals(exe, version[1]))
+        passed = f"ma_win.exe is {version[1]}, 32-bit, stripped, loads only DLLs of Windows"
+        failed += verdict(f"{passed} and holds no private path", exe_refusals(exe, version[1]))
     if failed:
         refuse("see the FAIL lines above")
 
@@ -280,6 +320,35 @@ def check_sums(zip_path: Path) -> None:
     print(f"PASS: {SUMS} matches the zip")
 
 
+def build_identity(pe: pefile.PE) -> tuple[object, list[tuple[object, object]]]:
+    """Returns the link time and the place of each section. package keeps both in its two files."""
+    sections = [(section.VirtualAddress, section.Misc_VirtualSize) for section in pe.sections]
+    return pe.FILE_HEADER.TimeDateStamp, sections
+
+
+def check_dbg(version: str) -> None:
+    """Refuses a .dbg that is not the one of the exe in the zip."""
+    dbg = package_dbg(version)
+    again = f"run package {version} again"
+    if not dbg.is_file():
+        refuse(f"{dbg.relative_to(ROOT)} is missing: {again}")
+    content = dbg.read_bytes()
+    with zipfile.ZipFile(package_zip(version)) as zipped:
+        exe_time, exe_sections = build_identity(pefile.PE(data=zipped.read(EXE), fast_load=True))
+    try:
+        pe = pefile.PE(data=content, fast_load=True)
+        debug = has_debug_information(pe, content)
+    except pefile.PEFormatError as error:
+        refuse(f"{dbg.name} cannot be read: {error}: {again}")
+    if not debug:
+        refuse(f"{dbg.name} holds no debug information: {again}")
+    dbg_time, dbg_sections = build_identity(pe)
+    # The .dbg has the sections of the exe first, then the debug sections.
+    if dbg_time != exe_time or dbg_sections[: len(exe_sections)] != exe_sections:
+        refuse(f"{dbg.name} is not from the same build as the exe in the zip: {again}")
+    print(f"PASS: {dbg.name} belongs to the exe in the zip")
+
+
 def build_exe() -> Path:
     """Builds ma_win.exe from scratch, optimized and with debug information."""
     print("== optimized build in build/release-windows")
@@ -287,13 +356,17 @@ def build_exe() -> Path:
     tool("ninja")
     mingw_tool("g++")
     # The compiler flag variables of the shell are removed, so that each release is built the same.
-    flags = ("CFLAGS", "CXXFLAGS", "CPPFLAGS", "LDFLAGS")
+    # SOURCE_DATE_EPOCH would give two builds the same link time, see build_identity.
+    flags = ("CFLAGS", "CXXFLAGS", "CPPFLAGS", "LDFLAGS", "SOURCE_DATE_EPOCH")
     env = {name: value for name, value in os.environ.items() if name not in flags}
     env["MA_TOOLS"] = mingw_folder().as_posix()
     env["PATH"] = os.pathsep.join([str(mingw_folder() / "bin"), os.environ["PATH"]])
     configure = ["-DCMAKE_TOOLCHAIN_FILE=cmake/toolchain-mingw-i686.cmake", "-DMA_WINGC=ON"]
     # RelWithDebInfo is -O2 -g -DNDEBUG.
     configure += ["-DCMAKE_BUILD_TYPE=RelWithDebInfo"]
+    # An assert holds __FILE__. This cuts the repo path off it. The .dbg keeps the full paths.
+    prefix_map = f'"-fmacro-prefix-map={ROOT.as_posix()}/="'
+    configure += [f"-DCMAKE_{language}_FLAGS={prefix_map}" for language in ("C", "CXX")]
     run(cmake, "--fresh", "-S", ROOT, "-B", BUILD, "-G", "Ninja", *configure, env=env)
     run(cmake, "--build", BUILD, "--clean-first", "--target", "ma_win", env=env)
     return BUILD / "ma_win.exe"
@@ -304,14 +377,17 @@ def package(version: str, given_exe: Path | None) -> None:
     folder, zip_path = package_folder(version), package_zip(version)
     if (folder / "published.txt").is_file():
         refuse(
-            f"{version} is published, and {folder.relative_to(ROOT)}/ holds the only .dbg of it: "
-            "raise MA_PORT_ROUND"
+            f"{version} is published, or a publish of it failed, and {folder.relative_to(ROOT)}/ "
+            f"holds the only .dbg of it. If GitHub has a release {version}, raise MA_PORT_ROUND. "
+            "If it has none, also no draft, delete published.txt in that folder and run this again"
         )
-    if given_exe:
-        commit = f"unknown, the exe was given: {given_exe}"
-    else:
-        commit = git("rev-parse", "HEAD") + (" with changes" if has_changes() else "")
+    commit = f"unknown, the exe was given: {given_exe}" if given_exe else source_state()
     exe = given_exe or build_exe()
+    if not given_exe and source_state() != commit:
+        refuse(
+            "HEAD or the work tree changed during the build, so the exe can hold code of both: "
+            "run this again"
+        )
     try:
         content = exe.read_bytes()
         debug = has_debug_information(pefile.PE(data=content, fast_load=True), content)
@@ -324,10 +400,12 @@ def package(version: str, given_exe: Path | None) -> None:
     # publish trusts commit.txt, so it goes first and comes back last.
     for stale in (folder / "commit.txt", folder / SUMS, zip_path):
         stale.unlink(missing_ok=True)
-    run(mingw_tool("objcopy"), "--only-keep-debug", exe, folder / f"ma_win_{version}.dbg")
+    # check_dbg compares the link time. Without --preserve-dates each tool writes the current time
+    # over it.
+    run(mingw_tool("objcopy"), "--preserve-dates", "--only-keep-debug", exe, package_dbg(version))
     with tempfile.TemporaryDirectory() as temporary:
         stripped = Path(temporary) / "ma_win.exe"
-        run(mingw_tool("strip"), "--strip-all", "-o", stripped, exe)
+        run(mingw_tool("strip"), "--preserve-dates", "--strip-all", "-o", stripped, exe)
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as zipped:
             zipped.write(stripped, EXE)
             zipped.write(LICENSE_SOURCE, LICENSE)
@@ -342,8 +420,8 @@ def package(version: str, given_exe: Path | None) -> None:
 def release_commit(version: str) -> str:
     """Returns HEAD, after the checks that it is the commit to release."""
     check_version(version)
-    if has_changes():
-        refuse("the work tree has changes")
+    if changed := changes():
+        refuse(f"the work tree has changes or untracked files:\n{changed}")
     git("fetch", "-q", "origin")
     head = git("rev-parse", "HEAD")
     if head != git("rev-parse", "origin/master"):
@@ -359,11 +437,11 @@ def release_commit(version: str) -> str:
 def publish(version: str, dry_run: bool, draft: bool) -> None:
     head = release_commit(version)
     notes = NOTES / f"{version}.md"
-    if not notes.is_file():
-        refuse(f"no release notes in {notes.relative_to(ROOT)}")
+    # The work tree has no changes, so a file that is in HEAD has the text of HEAD.
+    if not git("ls-tree", "HEAD", notes.relative_to(ROOT).as_posix()):
+        refuse(f"no release notes in {notes.relative_to(ROOT)} of HEAD")
     gh = tool("gh")
-    origin = git("remote", "get-url", "origin")
-    repo = re.sub(r"^(git@github\.com:|https://github\.com/)|\.git$", "", origin)
+    repo = github_repo()
     # A draft release has no tag yet, so the tag check of release_commit does not see it.
     found = subprocess.run(
         [gh, "release", "view", version, "--repo", repo],
@@ -384,6 +462,7 @@ def publish(version: str, dry_run: bool, draft: bool) -> None:
     else:
         package(version, None)
     check_sums(zip_path)
+    check_dbg(version)
 
     create = [gh, "release", "create", version, "--repo", repo, "--target", head]
     create += ["--title", version, "--notes-file", str(notes), str(zip_path), str(folder / SUMS)]
@@ -393,8 +472,17 @@ def publish(version: str, dry_run: bool, draft: bool) -> None:
     if dry_run:
         print("dry run: no release and no tag")
         return
-    run(*create)
-    (folder / "published.txt").write_text(f"{head}\n", encoding="utf-8")
+    # gh can fail after the release is public, so the marker that protects the .dbg goes first.
+    marker = folder / "published.txt"
+    marker.write_text(f"{head}\n", encoding="utf-8")
+    if subprocess.run(create, cwd=ROOT, check=False).returncode != 0:
+        refuse(
+            f"gh release create failed. Look at https://github.com/{repo}/releases first. "
+            f"If {version} is there, it is published: keep {folder.relative_to(ROOT)}/. "
+            f"If it is there as a draft, delete the draft and publish again. "
+            f"If it is not there, publish again. To build a new package first, delete "
+            f"{marker.relative_to(ROOT)}"
+        )
     print(f"{'draft' if draft else 'published'}: https://github.com/{repo}/releases")
     print(f"keep {folder.relative_to(ROOT)}/ma_win_{version}.dbg: crash addresses need it")
 
