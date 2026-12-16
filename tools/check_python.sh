@@ -22,6 +22,8 @@ on_files uvx ruff check --line-length 100 --target-version py315 --extend-select
 # A pytest fixture triggers redefined-outer-name in each test that uses it.
 git ls-files -z '*.py' ':!*test_*.py' |
   xargs -0 uvx pylint --disable=all --enable=redefined-outer-name || fail "pylint"
-# tools/windows_drive.py uses the Windows part of ctypes, so each computer checks for win32.
-on_files env -u VIRTUAL_ENV uvx --with pillow --with pefile --with pytest ty check --python-version 3.15 --python-platform win32 || fail "ty check"
+# tools/windows_drive.py uses the Windows part of ctypes, so each computer checks for win32. It also
+# imports macos_drive from its own folder.
+on_files env -u VIRTUAL_ENV uvx --with pillow --with pefile --with pytest ty check --python-version 3.15 --python-platform win32 \
+  --extra-search-path tools || fail "ty check"
 pass "python"
