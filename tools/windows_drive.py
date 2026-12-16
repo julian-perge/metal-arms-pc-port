@@ -281,7 +281,7 @@ class DesktopTask:
 
     def start(self):
         created = self.schtasks(
-            "/Create", "/TR", f'"{self.script}"', "/IT", "/SC", "ONCE", "/ST", "23:59", "/F"
+            "/Create", "/TR", f'"{self.script}"', "/IT", "/SC", "ONCE", "/ST", "00:00", "/F"
         )
         if created.returncode != 0:
             raise SystemExit(f"FAIL: schtasks /Create failed: {created.stdout} {created.stderr}")
