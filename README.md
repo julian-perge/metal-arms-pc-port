@@ -274,6 +274,9 @@ uv run third_party/XboxXBERecomp/tools/xbe-drive.py press start --frames 600 --u
 The game has no guest memory, so a condition must use one of these named values:
 `frame`, `level`, `title_screen`, `main_menu`, `player_x`, `player_y` and `player_z`.
 
+`xbe-drive.py frame OUT` writes the next frame to the file `OUT` as a PNG with the size of
+the back buffer. On Windows it ends with an error while MSAA is on.
+
 ## Configuration (`user-data/ma_win.ini`)
 
 | Section | Key | Default | Meaning |
