@@ -35,7 +35,7 @@ def fix(p: Path) -> bool:
 
 
 files = 0
-for root in sys.argv[1:]:
+for root in filter(None, sys.argv[1:]):
     for dp, _, fns in Path(root).walk():
         for fn in sorted(fns):
             if fn.endswith((".c", ".cpp", ".h", ".inl")) and fix(dp / fn):

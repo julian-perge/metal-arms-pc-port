@@ -24,7 +24,7 @@ from collections.abc import Callable
 from contextlib import ExitStack
 from pathlib import Path
 from types import TracebackType
-from typing import Any
+from typing import Any, Self
 
 from PIL import Image
 
@@ -260,7 +260,7 @@ class DesktopTask:
             encoding="utf-8",
         )
 
-    def __enter__(self) -> DesktopTask:
+    def __enter__(self) -> Self:
         for step in (
             self.delete_task,
             self.verify_gone,

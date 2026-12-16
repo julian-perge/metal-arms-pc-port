@@ -137,7 +137,7 @@ def process(path: Path) -> int:
 
 
 total = 0
-for root in sys.argv[1:]:
+for root in filter(None, sys.argv[1:]):
     for dp, _, fns in Path(root).walk():
         for fn in sorted(fns):
             if fn.endswith((".h", ".inl", ".cpp")):

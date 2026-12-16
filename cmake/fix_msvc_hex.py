@@ -68,7 +68,7 @@ def main(paths: list[Path]) -> None:
 
 if __name__ == "__main__":
     files: list[Path] = []
-    for root in map(Path, sys.argv[1:]):
+    for root in map(Path, filter(None, sys.argv[1:])):
         if root.is_file():
             files.append(root)
             continue

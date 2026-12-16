@@ -114,4 +114,4 @@ def main(roots: list[Path]) -> None:
 
 
 if __name__ == "__main__":
-    main([Path(arg) for arg in sys.argv[1:]])
+    main([Path(arg) for arg in sys.argv[1:] if arg])
