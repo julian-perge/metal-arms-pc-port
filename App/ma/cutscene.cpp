@@ -149,10 +149,6 @@ BOOL cutscene_Start( cutscene_Handle_t hCutscene, f32 fNormalizedVolume ){
 		// set the gameloop handlers to be _Work() and _Draw()
 		gameloop_SetLoopHandlers( _Work, _Draw, NULL );
 
-		// A level can start a movie inside a letterbox cutscene, which draws nothing while the player skips it
-		gameloop_SetDrawEnabled( TRUE );
-		gameloop_SetSwapEnabled( TRUE );
-
 		//Pause all the sounds and streams for the duration of the movie playing...
 		CFAudioEmitter::SetGlobalPauseLevel( FAUDIO_PAUSE_LEVEL_5 );
 		CFAudioStream::SetGlobalPauseLevel( FAUDIO_PAUSE_LEVEL_5 );

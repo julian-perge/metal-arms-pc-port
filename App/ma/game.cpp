@@ -208,6 +208,7 @@ static BOOL8 _bAllowCutSceneSkip;
 static BOOL8 _bCompletedLevel;
 static ControlMode_e _aeControlMode[MAX_PLAYERS];
 static f32 _fLetterboxSecs;
+static f32 _fFrameRateCapBeforeSkip;
 static const GameInitInfo_t *_pCurrentGameInit=NULL;
 static FResFrame_t _hResFrame;
 static ListenerOrientationCallback_t *_pListenerCallback = NULL;
@@ -637,10 +638,12 @@ void game_ControlModeWork() {
 				DEVPRINTF( "[ma] letterbox: skip\n" );
 				gameloop_SetDrawEnabled( FALSE );
 				gameloop_SetSwapEnabled( FALSE );
-				floop_SetTimeScale( 10.0f );
-//				floop_EnableFixedLoopTimeMode(TRUE);
-//				floop_SetTargetFramesPerSec(4.0f);
-//				gameloop_SetFrameTimeOverride(FALSE);
+
+				// Play on in the steps of a game at 60 fps, up to 600 of them a second. Longer steps leave the bots
+				// somewhere else, and in much shorter ones they lose the ground.
+				gameloop_SetFrameTimeOverride( FALSE );
+				floop_EnableFixedLoopTimeMode( TRUE );
+				_fFrameRateCapBeforeSkip = floop_SetFrameRateCap( 600.0f );
 
 				_aeControlMode[nPlayer] = CONTROLMODE_LETTERBOXFF;
 
@@ -655,6 +658,9 @@ void game_ControlModeWork() {
 		///////////////////////////////////////////////////////////////////////////////////////////////////	
 		case CONTROLMODE_LETTERBOXFF:
 			// We get out of this mode through game_LeaveLetterBox().
+			// Only a draw finds the volumes around the camera, and AI and entities work only in those. So draw one
+			// step in ten, which is never swapped to the screen.
+			gameloop_SetDrawEnabled( ( FVid_nFrameCounter % 10 ) == 0 );
 			break;
 	
 		///////////////////////////////////////////////////////////////////////////////////////////////////
@@ -1275,12 +1281,27 @@ BOOL game_EnterLetterbox( BOOL bImmediate/*=FALSE*/, BOOL bAllowMovieSkip/*=TRUE
 }
 
 
+void game_StopLetterboxSkip( void ) {
+
+	if( _aeControlMode[CPlayer::m_nCurrent] != CONTROLMODE_LETTERBOXFF ) {
+		return;
+	}
+
+	floop_EnableFixedLoopTimeMode( FALSE );
+	gameloop_SetFrameTimeOverride( TRUE );
+	floop_SetFrameRateCap( _fFrameRateCapBeforeSkip );
+
+	_aeControlMode[CPlayer::m_nCurrent] = CONTROLMODE_LETTERBOX;
+}
+
+
 BOOL game_LeaveLetterbox( BOOL bImmediate ) {
 
 	if( (_aeControlMode[CPlayer::m_nCurrent] != CONTROLMODE_LETTERBOX) && (_aeControlMode[CPlayer::m_nCurrent] != CONTROLMODE_LETTERBOXFF) ) {
 		return FALSE;
 	}
 
+	game_StopLetterboxSkip();
 	letterbox_SlideOff( bImmediate );
 	floop_SetTimeScale( 1.0f );
 	gameloop_SetDrawEnabled( TRUE );

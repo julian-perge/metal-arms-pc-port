@@ -328,7 +328,8 @@ canvas centred on screen.
 - **Skip a movie or a cutscene:** A or Start on the gamepad, or Space, Enter, P or
   Escape on the keyboard, also the first time it plays. The keys that `[KEYMAP]`
   gives to `Jump` and `Start` take the place of these keys. A cutscene in a level
-  then runs on at ten times the speed, with the picture held, until it ends.
+  then runs on at up to ten times the speed, with the picture held, until it ends.
+  In the Spy vs Spy mini game you can skip only the radio talks.
 - Keyboard overrides per mapping go through `[KEYMAP]` (key names like `Tab`,
   `Shift`, `Q`, `E`, ... unknown names fall back to the default binding).
 
