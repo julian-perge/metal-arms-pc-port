@@ -384,8 +384,13 @@ f32 floop_GetFrameRateCap( void ) {
 }
 
 // The shortest time that one frame may take: the target of the governor while it is on, otherwise
-// the frame rate cap. 0 means no limit.
+// the frame rate cap. 0 means no limit. A skipped cutscene runs at ten times the speed and draws
+// nothing: without a limit its steps of game time stay near the ones of normal play.
 static f32 _FrameSecsLimit( void ) {
+	if( _fTimeScale > 1.0f ) {
+		return 0.0f;
+	}
+
 	if( _bGovernFrameRate ) {
 		return _fTargetSecsPerFrame;
 	}
