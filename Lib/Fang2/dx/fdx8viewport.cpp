@@ -35,6 +35,7 @@
 
 
 FViewport_t *FViewport_pDefaultOrtho;
+FViewport_t *FViewport_pFullScreenOrtho;
 
 
 
@@ -1015,6 +1016,11 @@ static BOOL _WindowCreatedCallback( FDX8VidEvent_e nEvent ) {
 								0, 0, 
 								FViewport_pDefaultOrtho->nWidth, FViewport_pDefaultOrtho->nHeight, 
 								NULL );
+
+		FViewport_pFullScreenOrtho = fviewport_Create();
+		FASSERT( FViewport_pFullScreenOrtho );
+		FViewport_pFullScreenOrtho->pUserData = NULL;
+		fviewport_InitOrtho2D( FViewport_pFullScreenOrtho, 0.1f, 2.f );
 
 		_pDefaultViewport = fviewport_Create();
 		FASSERT( _pDefaultViewport );
