@@ -2169,7 +2169,6 @@ static BOOL _Init( void ) {
 			QuitArea.ohFont = '1';
 			QuitArea.oHorzAlign = FTEXT_HORZ_ALIGN_LEFT;
 			QuitArea.oColorBackground.Transparent();
-			QuitArea.oColorForeground.Set( 0.97f, 0.78f, 0.13f, 1.0f );	// the gold of the entry meshes
 			QuitArea.bVisible = FALSE;
 			_hMMQuitText = ftext_Create( &QuitArea );
 		}
@@ -4035,10 +4034,18 @@ static void _MainMenu_DrawOrtho( f32 fScaleMultiplier, f32 fHalfXRes, f32 fHalfY
 		FALSE,
         fScaleMultiplier, fHalfXRes, fHalfYRes );
 
+	f32 fUnitFade = 1.0f;
+	if( _MenuState.bFadeScreen ) {
+		fUnitFade = _MenuState.fModeTimer * (1.0f/_TOTAL_FADE_IN_TIME);
+		FMATH_CLAMPMAX( fUnitFade, 1.0f );
+		//fUnitFade = fmath_UnitLinearToSCurve( fUnitFade );
+	}
+
 #if FANG_PLATFORM_WIN
 	// PC port: "Quit Game" - no mesh exists for it, so it is drawn into the row
-	// that one would occupy, as text (the gold of the entry meshes; setup in
-	// the fviewport_InitOrtho3D block of _Init).
+	// that one would occupy, as text (setup in the fviewport_InitOrtho3D block
+	// of _Init). Text is drawn at the end of the frame, over the fade below, so
+	// its colour is faded here.
 	{
 		f32 fQuitLeft, fQuitTop, fQuitRight, fQuitBottom;
 		if( _WprMesh_GetOrthoRect( &QuitLayout, fScaleMultiplier, fHalfXRes, fHalfYRes,
@@ -4057,6 +4064,7 @@ static void _MainMenu_DrawOrtho( f32 fScaleMultiplier, f32 fHalfXRes, f32 fHalfY
 				pQuitArea->fLowerRightX = 0.5f + fQuitRight / ( 2.0f * fHalfXRes );
 				pQuitArea->fUpperLeftY = ( 0.5f - ( fCentreY + fHalfHeight ) / ( 2.0f * fHalfYRes ) ) * 0.75f;
 				pQuitArea->fLowerRightY = ( 0.5f - ( fCentreY - fHalfHeight ) / ( 2.0f * fHalfYRes ) ) * 0.75f;
+				pQuitArea->oColorForeground.Set( 0.97f * fUnitFade, 0.78f * fUnitFade, 0.13f * fUnitFade, 1.0f );	// the gold of the entry meshes
 				ftext_PrintString( _hMMQuitText, L"Quit Game" );
 			}
 		}
@@ -4064,13 +4072,7 @@ static void _MainMenu_DrawOrtho( f32 fScaleMultiplier, f32 fHalfXRes, f32 fHalfY
 #endif
         
 	if( _MenuState.bFadeScreen ) {
-		f32 fUnitPercent = _MenuState.fModeTimer * (1.0f/_TOTAL_FADE_IN_TIME);
-		if( fUnitPercent >= 1.0f ) {
-			fUnitPercent = 1.0f;
-		}
-		//fUnitPercent = fmath_UnitLinearToSCurve( fUnitPercent );
-
-		game_DrawSolidFullScreenOverlay( fUnitPercent, 0.0f );
+		game_DrawSolidFullScreenOverlay( fUnitFade, 0.0f );
 	}
 }
 
