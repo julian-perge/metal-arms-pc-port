@@ -262,6 +262,12 @@ runs `shots-compare diff` on the box of the logo against
 below the limit in `tools/windows_drive.py`. It needs `uv` and `shots-compare`
 on PATH.
 
+`tools/check_windows_title.sh level` walks with each of the two exes from the menus
+into the first campaign level (`WEDMmines01`), and passes when the log names the level
+and a lit frame of it has at least 100 draw calls. The frames and logs go to
+`build/evidence/level-check-windows.*` and `level-check-windows-release.*`. Exe paths
+after `level` replace the two exes.
+
 `MA_BRIDGE=1` starts the bridge on macOS and Windows. It is off without the switch.
 `third_party/XboxXBERecomp/tools/xbe-drive.py` can then read the status and the log
 of the running game and hold buttons:

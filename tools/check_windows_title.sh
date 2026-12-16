@@ -1,9 +1,25 @@
 #!/usr/bin/env bash
 # Run in MSYS2 bash on the Windows PC, after tools/check_windows_build.sh.
+#
+#   tools/check_windows_title.sh                 compare the main menu of the -O0 exe with the reference
+#   tools/check_windows_title.sh level [exe...]  walk into the first level with each exe (default: both builds)
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
-EXE="build/check-windows/ma_win.exe"
+fail() { echo "FAIL: $*"; exit 1; }
+pass() { echo "PASS: $*"; }
+
+MODE="${1:-title}"
+EXES=(build/check-windows/ma_win.exe)
+case "$MODE" in
+  title) ;;
+  level)
+    shift
+    EXES+=(build/check-windows-release/ma_win.exe)
+    [ "$#" -eq 0 ] || EXES=("$@")
+    ;;
+  *) fail "unknown mode $MODE (title or level)" ;;
+esac
 MST=""
 dir="$PWD"
 while [ "$dir" != "/" ] && [ -n "$dir" ]; do
@@ -12,18 +28,22 @@ while [ "$dir" != "/" ] && [ -n "$dir" ]; do
 done
 EVIDENCE="${MA_EVIDENCE_DIR:-build/evidence}"
 
-fail() { echo "FAIL: $*"; exit 1; }
-pass() { echo "PASS: $*"; }
-
-[ -f "$EXE" ] || fail "no built exe at $EXE (run tools/check_windows_build.sh first)"
-pass "$EXE is present"
+for EXE in "${EXES[@]}"; do
+  [ -f "$EXE" ] || fail "no built exe at $EXE (run tools/check_windows_build.sh first)"
+  pass "$EXE is present"
+done
 [ -n "$MST" ] || fail "assets/mettlearms_xb.mst is missing in this folder and in each parent folder (extract your own disc into assets/)"
 pass "$MST is present"
 python3 tools/check_mst.py "$MST" || fail "the engine would not accept $MST"
 command -v uv >/dev/null 2>&1 || fail "uv is not installed (tools/windows_drive.py runs through uv)"
-command -v shots-compare >/dev/null 2>&1 || fail "shots-compare is not installed"
+[ "$MODE" = level ] || command -v shots-compare >/dev/null 2>&1 || fail "shots-compare is not installed"
 mkdir -p "$EVIDENCE"
-uv run --quiet --script tools/windows_drive.py title --bin "$EXE" --stage build/check/title-windows --evidence "$EVIDENCE"
-rc=$?
-[ "$rc" -eq 0 ] || fail "title (driver exited $rc)"
-pass "title"
+for EXE in "${EXES[@]}"; do
+  STAGE="build/check/title-windows"
+  [ "$MODE" = title ] || STAGE="build/check/level-$(basename "$(dirname "$EXE")")"
+  echo "--- $MODE: $EXE ---"
+  uv run --quiet --script tools/windows_drive.py "$MODE" --bin "$EXE" --stage "$STAGE" --evidence "$EVIDENCE"
+  rc=$?
+  [ "$rc" -eq 0 ] || fail "$MODE of $EXE (driver exited $rc)"
+  pass "$MODE of $EXE"
+done

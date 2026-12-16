@@ -7,6 +7,8 @@
 
 title  Starts ma_win.exe in the `play` launch mode, waits for the main menu,
        and compares one captured frame with tools/reference/title-windows.png.
+level  Walks through the menus into the first campaign level with the menu walk of
+       tools/macos_drive.py, and checks the log, the draw count and one captured frame.
 ratio  Prints differing_ratio for two frames, with the crop box and threshold of this driver.
        Use it to measure CROP_BOX, DIFF_THRESHOLD and MAX_DIFFERING_RATIO.
 """
@@ -23,6 +25,7 @@ import time
 from contextlib import ExitStack
 from pathlib import Path
 
+import macos_drive
 from PIL import Image
 
 CROP_BOX = "290,65,1000,155"
@@ -87,6 +90,7 @@ JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000
 JOB_OBJECT_EXTENDED_LIMIT_INFORMATION_CLASS = 9
 PROCESS_SET_QUOTA_AND_TERMINATE = 0x0100 | 0x0001
 LAUNCH_LIMIT_SECONDS = 300
+LEVEL_LIMIT_SECONDS = 600  # more than the sum of the waits of the level mode
 PUT_WAIT_SECONDS = 5
 START_WAIT_SECONDS = 90
 STOP_WAIT_SECONDS = 20
@@ -252,7 +256,7 @@ class DesktopTask:
     Use it as a context manager. Leaving the block runs every cleanup step, whatever failed before.
     """
 
-    def __init__(self, binary, stage, env):
+    def __init__(self, binary, stage, env, limit):
         self.stage = stage
         self.name = f"ma-title-check-{os.getpid()}-{int(time.time())}"
         self.pid = None
@@ -263,7 +267,7 @@ class DesktopTask:
         self.script.write_text(
             "@echo off\r\n"
             f'"{shutil.which("uv.exe") or "uv"}" run --quiet --script "{Path(__file__).resolve()}" '
-            f'launch --stage "{stage}" --exe "{binary.name}" --limit {LAUNCH_LIMIT_SECONDS}\r\n',
+            f'launch --stage "{stage}" --exe "{binary.name}" --limit {limit}\r\n',
             encoding="utf-8",
         )
 
@@ -353,7 +357,7 @@ class DesktopTask:
 
 
 class Game:
-    def __init__(self, binary, stage, env):
+    def __init__(self, binary, stage, env, limit=LAUNCH_LIMIT_SECONDS):
         self.stage = Path(stage).resolve()
         allowed = (ROOT / "build" / "check").resolve()
         if self.stage == allowed or not self.stage.is_relative_to(allowed):
@@ -387,6 +391,7 @@ class Game:
             self.stage / binary.name,
             self.stage,
             {k: v for k, v in full.items() if k.startswith("MA_")},
+            limit,
         )
 
     def running_now(self):
@@ -508,11 +513,52 @@ def title(args):
     return max(result, scan_log(game, evidence))
 
 
-def scan_log(game, evidence):
+def level(args: argparse.Namespace) -> int:
+    evidence, stage = Path(args.evidence), Path(args.stage).resolve()
+    log_name, frame_name = f"{stage.name}.log", f"{stage.name}.png"
+    macos_drive.drop_old(evidence, [log_name, frame_name])
+    pad = ScriptPad(stage.parent / f"{stage.name}-pad.txt")
+    # A virtual pad at rest takes the place of a real pad on port 0, so only the script gives input.
+    rest = macos_drive.VirtualPad(stage.parent / f"{stage.name}-virtual-pad.txt")
+    env = {"MA_PAD_SCRIPT": str(pad.path), "MA_VIRTUAL_PAD": str(rest.path)}
+    game = Game(args.bin, stage, env, LEVEL_LIMIT_SECONDS)
+    with game.proc:
+        result = run_level(game, pad, evidence / frame_name)
+    return max(result, scan_log(game, evidence, log_name))
+
+
+def run_level(game: Game, pad: ScriptPad, png: Path) -> int:
+    game.proc.start()
+    loaded = macos_drive.to_level(game, pad)
+    if loaded is None or not macos_drive.skip_cutscene(game, pad):
+        return 1
+    # The level fades in from black, so the check judges the seventh frame with the scene in it.
+    shots = game.wait(
+        lambda: [c for c in game.captures(loaded) if c[1] >= macos_drive.LEVEL_MIN_DRAWS][6:], 60
+    )
+    if not shots:
+        why = game.why_dead() if not game.alive() else "timeout"
+        say(f"FAIL: no frame with {macos_drive.LEVEL_MIN_DRAWS} draw calls in the level ({why})")
+        return 1
+    if macos_drive.paused(game):
+        return 1
+    frame, draws, tris, path = shots[-1]
+    say(f"PASS: frame {frame} of the level has {draws} draw calls and {tris} triangles")
+    if not macos_drive.frame_ok(path, png, macos_drive.MIN_LIT_FRACTION, macos_drive.MIN_COLOURS):
+        say("FAIL: the level frame is dark or flat")
+        return 1
+    say("PASS: the level frame is lit")
+    if not game.running_now():
+        say(f"FAIL: the game ended before the check ended ({game.why_dead()})")
+        return 1
+    return 0
+
+
+def scan_log(game, evidence, name=LOG_FILE):
     """Saves the log of the stopped game and scans the saved log for a crash line."""
     saved = game.log
     if evidence.exists():
-        saved = evidence / LOG_FILE
+        saved = evidence / name
         shutil.copy2(game.log, saved)
     if found := CRASH_RE.search(saved.read_text(errors="replace")):
         say(f"FAIL: the final log holds '{found.group(0)}'")
@@ -574,7 +620,11 @@ def main():
     t.add_argument("--bin", required=True)
     t.add_argument("--stage", required=True)
     t.add_argument("--evidence", required=True)
-    launch = sub.add_parser("launch", help="hidden: start the game for the title mode")
+    lv = sub.add_parser("level", help="start the game and walk into the first level")
+    lv.add_argument("--bin", required=True)
+    lv.add_argument("--stage", required=True)
+    lv.add_argument("--evidence", required=True)
+    launch = sub.add_parser("launch", help="hidden: start the game for the title and level modes")
     launch.add_argument("--stage", required=True)
     launch.add_argument("--exe", required=True)
     launch.add_argument("--limit", type=int, default=LAUNCH_LIMIT_SECONDS)
@@ -583,10 +633,10 @@ def main():
     r.add_argument("frame_b")
     r.add_argument("--heat", help="write a heat map here")
     args = ap.parse_args()
-    if args.mode == "title":
+    if args.mode in ("title", "level"):
         Path(args.evidence).mkdir(parents=True, exist_ok=True)
         Path(args.stage).parent.mkdir(parents=True, exist_ok=True)
-        sys.exit(title(args))
+        sys.exit(title(args) if args.mode == "title" else level(args))
     if args.mode == "launch":
         sys.exit(launcher(args))
     sys.exit(show_ratio(args))
