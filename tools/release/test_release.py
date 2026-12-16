@@ -61,10 +61,15 @@ elseif("$ENV{DURING_BUILD}" STREQUAL "commit")
 endif()
 """
 FAKE_GH = """\
-import json, os, sys
+import json, os, subprocess, sys
 with open(os.environ["GH_LOG"], "a", encoding="utf-8") as log:
     log.write(json.dumps(sys.argv[1:]) + "\\n")
 if sys.argv[1:3] == ["release", "view"] and not os.environ.get("GH_RELEASE_EXISTS"):
+    if os.environ.get("DURING_VIEW") == "edit":
+        with open("CMakeLists.txt", "a", encoding="utf-8") as file:
+            file.write("# change\\n")
+    if os.environ.get("DURING_VIEW") == "commit":
+        subprocess.run(["git", "commit", "-q", "--allow-empty", "-m", "change"], check=True)
     sys.exit("release not found")
 if sys.argv[1:3] == ["release", "create"] and os.environ.get("GH_CREATE_FAILS"):
     sys.exit("HTTP 502")
@@ -512,6 +517,13 @@ def test_publish_builds_again_for_a_new_commit_and_for_a_given_exe(repo: Repo) -
     result = repo.release("publish", VERSION, "--dry-run")
     assert result.returncode == 0, result.stdout
     assert "optimized build" in result.stdout
+
+
+@pytest.mark.parametrize("change", ["edit", "commit"])
+def test_publish_refuses_a_change_after_its_first_checks(repo: Repo, change: str) -> None:
+    repo.commit()  # without a package of HEAD, publish has to build one
+    refusal = repo.refusal("publish", VERSION, DURING_VIEW=change)
+    assert "changed after the first checks" in refusal
 
 
 def test_publish_refuses_a_work_tree_with_changes(repo: Repo) -> None:

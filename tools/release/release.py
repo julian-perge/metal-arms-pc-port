@@ -461,6 +461,9 @@ def publish(version: str, dry_run: bool, draft: bool) -> None:
         check_zip(zip_path)
     else:
         package(version, None)
+    # The tree can change after release_commit, while git and gh talk to GitHub.
+    if made_from.read_text(encoding="utf-8").strip() != head:
+        refuse("HEAD or the work tree changed after the first checks: run this again")
     check_sums(zip_path)
     check_dbg(version)
 
