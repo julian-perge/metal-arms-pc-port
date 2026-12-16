@@ -29,6 +29,7 @@
 #include "fmovie2.h"
 #include "fmesh.h"
 #include "fclib.h"
+#include "faudio.h"
 
 #include "floop.h"
 #include "fres.h"
@@ -42,6 +43,9 @@
 #endif
 
 #include <tchar.h>
+#if defined(__APPLE__)
+	#include <unistd.h>
+#endif
 
 
 //////////////////////////////////////////////////////////////////////////////////////
@@ -210,8 +214,6 @@ static D3DGAMMARAMP _GammaRamp;
 
 // Window operation:
 static volatile BOOL _bReady;
-static volatile BOOL _bDeviceLost;
-static volatile BOOL _bResetFailed;
 static volatile BOOL _bUserClickedClose;
 static volatile BOOL _bMinimized;	// Windowed mode: TRUE indicates the window is currently minimized (always FALSE for fullscreen)
 static volatile BOOL _bHaveFocus;
@@ -279,7 +281,7 @@ static const _D3DDepthFmtInfo_t *_FindDepthFmtInfo( D3DFORMAT nFormat );
 static BOOL _CheckDepthStencilFormat( UINT nD3DAdapterIndex, D3DDEVTYPE DevType, D3DFORMAT nColorFormat, D3DFORMAT nDepthStencilFormat );
 static D3DMULTISAMPLE_TYPE _GetMultiSampleType( const _AdapterInfo_t *pAdapterInfo, const _VidModeInfo_t *pVidModeInfo, f32 *pfUnitFSAA );
 static DWORD _ComputePresentationInterval( u32 *pnSwapInterval, const D3DCAPS8 *pCaps );
-static BOOL _SwapBuffers( void );
+static void _SwapBuffers( void );
 static void _CaptureFrame( void );
 static BOOL _CreateWindow( void );
 static void _DestroyWindow( void );
@@ -294,6 +296,7 @@ static BOOL _CallWindowCallbackFunctions( FDX8VidEvent_e nEvent );
 	static LRESULT CALLBACK _WndProc( HWND hWnd, UINT nMsg, WPARAM nWParam, LPARAM nLParam );
 	static LRESULT CALLBACK _UnSubclassD3DsWndProc( HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM lParam );
 	static WNDPROC _D3DSubclassedWndProc=NULL;
+	static void _RestoreLostDevice( void );
 #endif
 
 
@@ -848,9 +851,9 @@ BOOL fvid_Begin( void )
 
 	FDX8_pDev->BeginScene();
 
-	// If the graphics window is minimized or if the device is lost,
-	// there's no need to have the game render anything...
-	return !(_bMinimized || _bDeviceLost);
+	// If the graphics window is minimized, there's no need to have the game
+	// render anything...
+	return !_bMinimized;
 }
 
 
@@ -930,7 +933,8 @@ BOOL fvid_Swap( void )
 	if( _bBeginEndCalled ) 
 	{
 		_bBeginEndCalled = FALSE;
-		return _SwapBuffers();
+		_SwapBuffers();
+		return TRUE;
 	} 
 	else 
 	{
@@ -1611,27 +1615,8 @@ void fdx8vid_RestoreWindow( void )
 	Placement.showCmd = SW_RESTORE;
 	SetWindowPlacement( _hWnd, &Placement );
 
-	while( _bDeviceLost ) 
-	{
-		if( !_SwapBuffers() ) 
-		{
-			break;
-		}
-	}
-
 	SetForegroundWindow( _hWnd );
 #endif
-}
-
-
-//
-//
-//
-BOOL fdx8vid_IsDeviceLost( void ) 
-{
-	FASSERT( _bModuleInitialized );
-	FASSERT( FVid_bOnline );
-	return _bDeviceLost;
 }
 
 
@@ -2436,11 +2421,112 @@ static DWORD _ComputePresentationInterval( u32 *pnSwapInterval, const D3DCAPS8 *
 	return D3DPRESENT_INTERVAL_DEFAULT;
 }
 
-// Returns TRUE if successful, or FALSE if a catastrophic error
-// occurred. If a catastrophic error is reported, the game has
-// no choice but to shut down without any further graphics
-// processing.
-static BOOL _SwapBuffers( void ) 
+#if FANG_PLATFORM_WIN
+
+// A display that wakes up, or whose cable goes back in, is there again within about 5 seconds. After twice that
+// time the player must learn why the window is black.
+#define _LOST_DISPLAY_MSECS		10000
+
+// The device is lost when its display goes away. Waits for the display with the sound stopped, then resets the device.
+// The textures and meshes live in this device, so the game cannot move to another display without a new load.
+static void _RestoreLostDevice( void )
+{
+	const FAudio_PauseLevel_e nStreamPauseLevel = CFAudioStream::SetGlobalPauseLevel( FAUDIO_PAUSE_LEVEL_5 );
+	const FAudio_PauseLevel_e nEmitterPauseLevel = CFAudioEmitter::SetGlobalPauseLevel( FAUDIO_PAUSE_LEVEL_5 );
+	const BOOL bMoviePlays = ( fmovie2_GetStatus() == FMOVIE2_STATUS_PLAYING );
+	DWORD nWaitStart = GetTickCount();
+
+	DEVPRINTF( "fvid: the device is lost, waiting for the display.\n" );
+
+	if( bMoviePlays )
+	{
+		fmovie2_Pause( TRUE );
+	}
+
+	// Notify modules that we're about to reset the device...
+	_CallWindowCallbackFunctions( FDX8VID_EVENT_PRE_RESET );
+
+	// Destroy our depth/stencil and back buffers...
+	FDX8_SAFE_RELEASE( FDX8_pSurfDepthStencil );
+	FDX8_SAFE_RELEASE( FDX8_pSurfBack );
+
+	// After a Reset() that fails, d3d8.dll can crash in any call but TestCooperativeLevel(), Reset() and Release().
+	// _WndProc() calls the device only while _bReady is set.
+	_bReady = FALSE;
+	fdx8vid_bResetting = TRUE;
+
+	while( FDX8_pDev->TestCooperativeLevel() == D3DERR_DEVICELOST || FAILED( FDX8_pDev->Reset( &_PresentationParms ) ) )
+	{
+		faudio_Work();
+
+#if defined(__APPLE__)
+		ma_user32_PumpEvents();
+#else
+		MSG Msg;
+		while( PeekMessage( &Msg, _hWnd, 0, 0, PM_REMOVE ) )
+		{
+			DispatchMessage( &Msg );
+		}
+#endif
+
+		if( !_bUserClickedClose && GetTickCount() - nWaitStart > _LOST_DISPLAY_MSECS )
+		{
+			DEVPRINTF( "fvid: the display did not come back, asking the player.\n" );
+			if( MessageBoxA( NULL, "The display of the game is gone, so the game cannot draw.\n\n"
+								   "Turn the display on or connect it again, then select Retry.\n"
+								   "Cancel ends the game. Progress after the last save is lost.",
+								   "Metal Arms", MB_RETRYCANCEL | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST ) != IDRETRY )
+			{
+				_bUserClickedClose = TRUE;
+			}
+			nWaitStart = GetTickCount();
+		}
+
+		if( _bUserClickedClose )
+		{
+			// The normal exit unloads the level with calls to the device, so the process ends here. No save is
+			// open, because the game thread writes saves and it is in this function.
+			DEVPRINTF( "fvid: exit without a display.\n" );
+			SystemParametersInfo( SPI_SETSCREENSAVEACTIVE, TRUE, 0, 0 );
+			_exit( 1 );
+		}
+
+		Sleep( 50 );
+	}
+
+	fdx8vid_bResetting = FALSE;
+	_bReady = TRUE;
+
+	// Recreate our depth/stencil and back buffers...
+	FDX8_pDev->GetBackBuffer( 0, D3DBACKBUFFER_TYPE_MONO, &FDX8_pSurfBack );
+	FDX8_pDev->GetDepthStencilSurface( &FDX8_pSurfDepthStencil );
+
+	if( _hCursor ) 
+	{
+		fdx8vid_SetCursor( _hCursor );
+	}
+
+	// Notify modules that we're done resetting...
+	fdx8_InitD3DState();
+	_CallWindowCallbackFunctions( FDX8VID_EVENT_POST_RESET );
+
+	if( bMoviePlays )
+	{
+		fmovie2_Pause( FALSE );
+	}
+	CFAudioStream::SetGlobalPauseLevel( nStreamPauseLevel );
+	CFAudioEmitter::SetGlobalPauseLevel( nEmitterPauseLevel );
+
+	DEVPRINTF( "fvid: the device draws again.\n" );
+}
+
+#endif
+
+
+//
+//
+//
+static void _SwapBuffers( void ) 
 {
 	_CaptureFrame();
 	if( FVid_pfnFrameBoundary ) {
@@ -2450,62 +2536,9 @@ static BOOL _SwapBuffers( void )
 	FDX8_nFrameTriangles = 0;
 
 #if FANG_PLATFORM_WIN
+	if( FDX8_pDev->Present( NULL, NULL, NULL, NULL ) == D3DERR_DEVICELOST )
 	{
-		HRESULT _hrPresent = FDX8_pDev->Present( NULL, NULL, NULL, NULL );
-
-		if( _hrPresent == D3DERR_DEVICELOST )
-		{
-		// Device lost...
-
-		_bDeviceLost = TRUE;
-
-		if( FDX8_pDev->TestCooperativeLevel() == D3DERR_DEVICENOTRESET ) 
-		{
-			// DX8 says it's ok to reset the device now...
-
-			// Notify modules that we're about to reset the device...
-			_CallWindowCallbackFunctions( FDX8VID_EVENT_PRE_RESET );
-
-			// Destroy our depth/stencil and back buffers...
-			FDX8_SAFE_RELEASE( FDX8_pSurfDepthStencil );
-			FDX8_SAFE_RELEASE( FDX8_pSurfBack );
-
-			if( FAILED( FDX8_pDev->Reset( &_PresentationParms ) ) ) 
-			{
-				// Catastrophic failure. We have no choice but to
-				// shut down the video window and report back a failure
-				// to the game.
-				//
-				// At this point, the only D3D operations that the engine
-				// can use is ->Release(). We set fdx8vid_bResetting
-				// to indicate this.
-
-				_bResetFailed = TRUE;
-				_bDeviceLost = FALSE;
-
-				fdx8vid_bResetting = TRUE;
-				fvid_DestroyWindow();
-				fdx8vid_bResetting = FALSE;
-
-				return FALSE;
-			}
-
-			// Recreate our depth/stencil and back buffers...
-			FDX8_pDev->GetBackBuffer( 0, D3DBACKBUFFER_TYPE_MONO, &FDX8_pSurfBack );
-			FDX8_pDev->GetDepthStencilSurface( &FDX8_pSurfDepthStencil );
-
-			if( _hCursor ) 
-			{
-				fdx8vid_SetCursor( _hCursor );
-			}
-
-			// Notify modules that we're done resetting...
-			fdx8_InitD3DState();
-			_CallWindowCallbackFunctions( FDX8VID_EVENT_POST_RESET );
-
-			_bDeviceLost = FALSE;
-		}
-		}
+		_RestoreLostDevice();
 	}
 #else
 /*
@@ -2523,8 +2556,6 @@ static BOOL _SwapBuffers( void )
 #endif
 
 	FVid_nSwapCounter++;
-
-	return TRUE;
 }
 
 
@@ -2706,8 +2737,6 @@ static BOOL _CreateWindow( void )
 	_bMinimized = FALSE;
 	_bUserClickedClose = FALSE;
 	_bReady = FALSE;
-	_bResetFailed = FALSE;
-	_bDeviceLost = FALSE;
 	_bHaveFocus = FALSE;
 	_bLeftMouseButton = FALSE;
 	_bRightMouseButton = FALSE;
@@ -3396,7 +3425,7 @@ static LRESULT CALLBACK _WndProc( HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM lP
 	{
 	case WM_PAINT:
 		// Handle paint messages when the app is not ready...
-		if( FDX8_pDev && !_bReady && !_bResetFailed ) 
+		if( FDX8_pDev && !_bReady && !fdx8vid_bResetting ) 
 		{
 			if( FVid_Mode.nFlags & FVID_MODEFLAG_WINDOWED ) 
 			{
