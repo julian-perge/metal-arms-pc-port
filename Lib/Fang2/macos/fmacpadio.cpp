@@ -17,6 +17,7 @@
 #include "fmath.h"
 #include "fclib.h"
 #include "fpadio.h"
+#include "fpadstick.h"
 
 
 
@@ -43,6 +44,8 @@ typedef struct {
 
 	f32 fSentCoarse, fSentFine;
 	Uint64 uRumbleSentMs;
+
+	FPadStick_t oRightStick;
 
 	FPadio_DeviceInfo_t oInfo;
 } _Device_t;
@@ -389,6 +392,7 @@ static void _OpenNewGamepads( void )
 		_aoDevices[ uFree ].poGamepad   = poGamepad;
 		_aoDevices[ uFree ].nJoystickID = panIDs[ nIndex ];
 		_aoDevices[ uFree ].bVirtual    = ( 0 != _nVirtualID ) && ( _nVirtualID == panIDs[ nIndex ] );
+		fpadstick_Reset( &_aoDevices[ uFree ].oRightStick );
 
 		pszName = SDL_GetGamepadName( poGamepad );
 		if( !pszName )
@@ -458,9 +462,7 @@ static void _GamepadSample( u32 uSlot, FPadio_Sample_t *poSample )
 
 	fX = (f32)SDL_GetGamepadAxis( poPad, SDL_GAMEPAD_AXIS_RIGHTX ) * ( 1.0f / 32767.0f );
 	fY = _StickUp( poPad, SDL_GAMEPAD_AXIS_RIGHTY );
-	_ApplyDeadzone( fX );
-	_ApplyDeadzone( fY );
-	_RenormalizeStick( fX, fY );
+	fpadstick_Apply( &poDevice->oRightStick, fX, fY );
 	paf[ FPADIO_INPUT_STICK_RIGHT_X - 1 ] = fX;
 	paf[ FPADIO_INPUT_STICK_RIGHT_Y - 1 ] = fY;
 
