@@ -3611,20 +3611,13 @@ void CFAudioEmitter::DuckAll( f32 fVolumeFactor )
 
 	FASSERT_MSG( FMATH_IS_UNIT_FLOAT( fVolumeFactor ), "[ FAUDIO ] Error: Invalid fVolumeFactor !!!" );
 
-	////
-	//
-	f32 fTemp = ( fVolumeFactor - _fDuckingFactor );
-	fTemp = ( fTemp * fTemp );
-
-	if( _SIGNIFICANT_VOLUME_CHANGE_SQ > fTemp )
+	if( fVolumeFactor == _fDuckingFactor )
 	{
-		// Indistinguishable difference.
 		return;
 	}
-	//
-	////
 
 	_fDuckingFactor = fVolumeFactor;
+	_bSkipEmittersListenersWorkDelay = FALSE; // A fade in steps of _EMITTERS_LISTENERS_WORK_DELAY is heard as steps.
 
 	_VirtualEmitter_t *poVirtualEmitter, *poVirtualEmitterNext;
 	FLinkRoot_t *poVirtualEmittersList;

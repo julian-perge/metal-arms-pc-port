@@ -67,7 +67,11 @@
 #define _MAX_MUSIC_CHARS			( 31 )
 #define _LEVEL_MUSIC_FADE_RATE		( 0.4f )	// rate at which music fades in units per second
 #define _LEVEL_MUSIC_RAMP_RATE		( 0.4f )	// rate at which music ramps in units per second
-#define _LEVEL_AUDIO_DUCK_TIME      ( 1.0f )	// how long it takes to achieve target duck volume levels
+// A talk starts with its first word. After 0.15 s the duck has taken 4 dB off an explosion next to the voice, which
+// is as much as it is louder than the voice, and after 0.6 s all 15 dB. The way back is slow, so that the pause
+// between two talks does not bring the fight back.
+#define _LEVEL_AUDIO_DUCK_TIME      ( 0.6f )
+#define _LEVEL_AUDIO_UNDUCK_TIME    ( 2.0f )
 #define _MAX_STREAM_FILENAME		16
 #define _DEFAULT_STARTING_FADE_SECS ( 0.5f )
 #define _DEFAULT_ENDING_FADE_SECS	( 0.5f )
@@ -211,6 +215,7 @@ typedef struct {
 typedef struct {
 	s32 nDuckCount;
 	f32 fDuckVolume;
+	f32 fEffectsVolume;		// moves to fDuckVolume, see _DuckWork()
 } _LevelDuckData_t;
 
 typedef struct {
@@ -1396,6 +1401,7 @@ static void _LoadCollectableOverrideCSV( void );
 static void _InitAndPlayFirstMusic( void );
 static void _MusicWork( void );
 static void _ResetDuck( void );
+static void _DuckWork( void );
 static void _StopStream( _Stream_e nStreamIndex );
 BOOL		_level_IsPlaying (_Stream_e eWhichStream);
 //////////////////////////////////////
@@ -1968,6 +1974,7 @@ void level_Work( void ) {
 		}
 
 		_MusicWork();		
+		_DuckWork();
 	}
 }
 
@@ -2803,7 +2810,6 @@ void level_DuckAudio( f32 fDuckVol/*= LEVEL_DEFAULT_DUCK_VOLUME*/ ) {
 	if( fDuckVol != _LDData.fDuckVolume ) {
 		_LDData.fDuckVolume = fDuckVol;
 		level_FadeMusicVolume( _LDData.fDuckVolume, _LEVEL_AUDIO_DUCK_TIME );
-		CFAudioEmitter::DuckAll( _LDData.fDuckVolume );
 	}
 }
 
@@ -2814,15 +2820,28 @@ void level_UnduckAudio( void ) {
 	_LDData.nDuckCount--;
 	if( _LDData.nDuckCount == 0 ) {
 		_LDData.fDuckVolume = 1.0f;
-		level_FadeMusicVolume( _LDData.fDuckVolume, _LEVEL_AUDIO_DUCK_TIME );
-		CFAudioEmitter::DuckAll( _LDData.fDuckVolume );
+		level_FadeMusicVolume( _LDData.fDuckVolume, _LEVEL_AUDIO_UNDUCK_TIME );
 	}
 }
 
 static void _ResetDuck( void ) {
 	_LDData.nDuckCount = 0;
 	_LDData.fDuckVolume = 1.0f;
+	_LDData.fEffectsVolume = 1.0f;
 	CFAudioEmitter::DuckAll( 1.0f );
+}
+
+// Fades the effects at a constant number of decibels per second, in real time like the voice. It stands still with
+// the game in the pause screen.
+static void _DuckWork( void ) {
+	if( _LDData.fEffectsVolume > _LDData.fDuckVolume ) {
+		_LDData.fEffectsVolume *= powf( LEVEL_DEFAULT_DUCK_VOLUME, FLoop_fRealPreviousLoopSecs / _LEVEL_AUDIO_DUCK_TIME );
+		FMATH_CLAMPMIN( _LDData.fEffectsVolume, _LDData.fDuckVolume );
+	} else if( _LDData.fEffectsVolume < _LDData.fDuckVolume ) {
+		_LDData.fEffectsVolume /= powf( LEVEL_DEFAULT_DUCK_VOLUME, FLoop_fRealPreviousLoopSecs / _LEVEL_AUDIO_UNDUCK_TIME );
+		FMATH_CLAMPMAX( _LDData.fEffectsVolume, _LDData.fDuckVolume );
+	}
+	CFAudioEmitter::DuckAll( _LDData.fEffectsVolume );
 }
 
 static void _StopStream( _Stream_e nStreamIndex ) {
