@@ -30,6 +30,7 @@
 #include "fres.h"
 #include "fclib.h"
 #include "fpadio.h"
+#include "fpadstick.h"
 #include "fdx8padmap.h"
 
 
@@ -71,6 +72,8 @@ typedef struct {
 	// Bit n: axis n has left the exact middle. DirectInput puts each axis there until the first report of the pad, and a
 	// trigger that uses the whole axis would read as half pulled.
 	u32 uAxesMoved;
+
+	FPadStick_t oRightStick;
 } _Device_t;
 
 typedef struct {
@@ -511,8 +514,9 @@ static void _MergeKeyboardInto( FPadio_Sample_t *poPad, FPadio_Sample_t *poScrat
 // the phase-0 policy for the keyboard: while the window is inactive report an
 // idle-but-connected controller instead of letting a stray shoulder button
 // drive an unfocused game.
-static void _XInputSample( u32 uSlot, FPadio_Sample_t *poSample )
+static void _XInputSample( _Device_t *poDevice, FPadio_Sample_t *poSample )
 {
+	const u32 uSlot = poDevice->uXInputSlot;
 	const _XInputGamepad_t *poPad;
 	_XInputState_t oState;
 	BOOL bConnected;
@@ -536,6 +540,10 @@ static void _XInputSample( u32 uSlot, FPadio_Sample_t *poSample )
 	{
 		_abXInputPrevConnected[ uSlot ] = bConnected;
 		DEVPRINTF( "[ma] fpadio: xinput slot %u %s.\n", uSlot, bConnected ? "connected" : "disconnected" );
+		if( !bConnected )
+		{
+			fpadstick_Reset( &poDevice->oRightStick, FALSE );
+		}
 	}
 
 	if( !bConnected )
@@ -570,9 +578,7 @@ static void _XInputSample( u32 uSlot, FPadio_Sample_t *poSample )
 	//
 	fX = (f32)poPad->sThumbRX * ( 1.0f / 32767.0f );
 	fY = (f32)poPad->sThumbRY * ( 1.0f / 32767.0f );
-	_ApplyDeadzone( fX );
-	_ApplyDeadzone( fY );
-	_RenormalizeStick( fX, fY );
+	fpadstick_Apply( &poDevice->oRightStick, fX, fY );
 	paf[ FPADIO_INPUT_STICK_RIGHT_X - 1 ] = fX;
 	paf[ FPADIO_INPUT_STICK_RIGHT_Y - 1 ] = fY;
 
@@ -644,6 +650,7 @@ static void _RegisterXInputDevices( u32 uFirstSlot, u32 uSlotCount )
 		}
 
 		_abXInputPrevConnected[ uIndex ] = FALSE;
+		fpadstick_Reset( &poDevice->oRightStick, TRUE );
 	}
 }
 
@@ -829,9 +836,7 @@ static void _DirectInputSample( _Device_t *poDevice, const DIJOYSTATE2 *poState,
 	_ApplyDeadzone( paf[ FPADIO_INPUT_STICK_LEFT_X - 1 ] );
 	_ApplyDeadzone( paf[ FPADIO_INPUT_STICK_LEFT_Y - 1 ] );
 	_RenormalizeStick( paf[ FPADIO_INPUT_STICK_LEFT_X - 1 ], paf[ FPADIO_INPUT_STICK_LEFT_Y - 1 ] );
-	_ApplyDeadzone( paf[ FPADIO_INPUT_STICK_RIGHT_X - 1 ] );
-	_ApplyDeadzone( paf[ FPADIO_INPUT_STICK_RIGHT_Y - 1 ] );
-	_RenormalizeStick( paf[ FPADIO_INPUT_STICK_RIGHT_X - 1 ], paf[ FPADIO_INPUT_STICK_RIGHT_Y - 1 ] );
+	fpadstick_Apply( &poDevice->oRightStick, paf[ FPADIO_INPUT_STICK_RIGHT_X - 1 ], paf[ FPADIO_INPUT_STICK_RIGHT_Y - 1 ] );
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -1011,6 +1016,7 @@ static cchar *_pszVirtualPath;
 static s32 _nVirtualSeq;
 static BOOL _bVirtualReportPending;
 static f32 _afVirtualSticks[ 4 ];
+static FPadStick_t _oVirtualRightStick;
 static u32 _uVirtualButtons;
 static char _szVirtualButtons[ 128 ];
 static f32 _fVirtualMouseDX;
@@ -1192,9 +1198,7 @@ static void _VirtualPadSample( FPadio_Sample_t *poSample, FPadio_Sample_t *poScr
 
 	fX = _afVirtualSticks[ 2 ];
 	fY = -_afVirtualSticks[ 3 ];
-	_ApplyDeadzone( fX );
-	_ApplyDeadzone( fY );
-	_RenormalizeStick( fX, fY );
+	fpadstick_Apply( &_oVirtualRightStick, fX, fY );
 	paf[ FPADIO_INPUT_STICK_RIGHT_X - 1 ] = fX;
 	paf[ FPADIO_INPUT_STICK_RIGHT_Y - 1 ] = fY;
 
@@ -1351,6 +1355,7 @@ FPadio_Error_e fpadio_Install( const FPadio_Init_t *poInit /* = NULL */ )
 	_uVirtualButtons       = 0;
 	_szVirtualButtons[ 0 ] = 0;
 	fang_MemZero( _afVirtualSticks, sizeof( _afVirtualSticks ) );
+	fpadstick_Reset( &_oVirtualRightStick, TRUE );
 	if( _pszVirtualPath && !*_pszVirtualPath )
 	{
 		_pszVirtualPath = NULL;
@@ -1589,6 +1594,7 @@ FPadio_Error_e fpadio_Install( const FPadio_Init_t *poInit /* = NULL */ )
 			}
 
 			_FindPadLayout( &( _aoDevices[ uIndex ] ), oEnumAxesCallbackParam.uAxisIndex );
+			fpadstick_Reset( &_aoDevices[ uIndex ].oRightStick, TRUE );
 
 			//// Acquire.
 			//
@@ -1861,7 +1867,7 @@ DWORD WINAPI _fpadio_SamplingThread( LPVOID pParam ) {
 				//// XInput controller (phase 3): poll the pad, then -- slot 0
 				//// only -- merge the keyboard synth over it (decision D5).
 				if( poTempDevice->bXInput ) {
-					_XInputSample( poTempDevice->uXInputSlot, poTempSample );
+					_XInputSample( poTempDevice, poTempSample );
 					if( poTempDevice->bSynthMerged ) {
 						_MergeKeyboardInto( poTempSample, &oTempSynth );
 					}
