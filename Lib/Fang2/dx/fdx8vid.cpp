@@ -188,8 +188,7 @@ static BOOL _bRightMouseButton;
 // Mouse-look plumbing (INPUT_MODERNIZATION phase 1). _WndProc accumulates
 // deltas and wheel notches here; the game consumes them once per frame with
 // fdx8vid_GetMouseDelta / fdx8vid_ConsumeMouseWheel. Written on the window
-// thread, read by the game thread (same thread in this port) and by the
-// fpadio sampling thread (wheel only), hence the Interlocked accessors.
+// thread, read by the game thread (same thread in this port).
 static volatile LONG _nMouseLookDX;
 static volatile LONG _nMouseLookDY;
 static volatile LONG _nWheelNotches;
@@ -1253,8 +1252,7 @@ static void _RecenterRawMouseIfNearEdge( void )
 //
 // Mouse look plumbing: consume the deltas/wheel notches _WndProc accumulated
 // since the previous call. Game thread reads, WndProc writes -- same thread in
-// this port, but the Interlocked ops keep it correct either way. The wheel
-// is also consumed by the fpadio sampling thread (keyboard synth pulses).
+// this port, but the Interlocked ops keep it correct either way.
 //
 void fdx8vid_GetMouseDelta( LONG *pnDX, LONG *pnDY )
 {
