@@ -53,6 +53,10 @@
 
 static const u32 _uFizzleThreshhold = 25;
 
+// The Xbox build waits 0.75 s and charges for 3 s. That is too long next to a grenade, which is thrown at once, so
+// both take a third here: a full charge comes 1.25 s after the pull.
+#define _CHARGE_TIME_SCALE			( 1.0f / 3.0f )
+
 // TracerDef_t::nUser tagging for the laser. The low nibble remains the
 // ricochet counter used by the R156 callback; high bits identify a charged
 // burst and its retail damage tier.
@@ -1412,7 +1416,7 @@ u32 CWeaponLaser::_TriggerWorkCharged( f32 fUnitTriggerVal1, const CFVec3A *pvTa
 		m_bRechargeThisFrame = FALSE;
 
 		if( bTriggerDown ) {
-			m_fChargeUnit += FLoop_fPreviousLoopSecs / m_aUserProps[m_nUpgradeLevel].fRetailChargeTime;
+			m_fChargeUnit += FLoop_fPreviousLoopSecs / ( _CHARGE_TIME_SCALE * m_aUserProps[m_nUpgradeLevel].fRetailChargeTime );
 			FMATH_CLAMPMAX( m_fChargeUnit, 1.0f );
 			_UpdateChargeAmmo();
 			return(0);
@@ -1439,7 +1443,7 @@ u32 CWeaponLaser::_TriggerWorkCharged( f32 fUnitTriggerVal1, const CFVec3A *pvTa
 		m_eTriggerState = _TRIGGER_STATE_EASED_OFF;
 	} else if( m_eTriggerState == _TRIGGER_STATE_RELEASED ) {
 		m_eTriggerState = _TRIGGER_STATE_CHARGE_DELAY;
-		m_fChargeDelayTimer = m_aUserProps[m_nUpgradeLevel].fRetailChargeDelay;
+		m_fChargeDelayTimer = _CHARGE_TIME_SCALE * m_aUserProps[m_nUpgradeLevel].fRetailChargeDelay;
 	}
 
 	if( m_eTriggerState == _TRIGGER_STATE_CHARGE_DELAY ) {
