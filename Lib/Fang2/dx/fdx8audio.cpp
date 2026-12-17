@@ -254,7 +254,7 @@ struct _VirtualEmitter_t
 	f32		fRadiusOuter,
 			fRadiusInner,
 			fVolume, fVolumeDucked,
-			fRolloffGain,	// The gain of the Xbox rolloff curve last applied to a 3D emitter (see _afRolloffCurve).
+			fRolloffGain,	// The distance gain last applied to a 3D emitter (see _DistanceGain).
 			fPanLeftRight,
 			fFrequencyFactor, fDopplerFactor, fReverb,
 			fSecondsPlayed, fSecondsToPlay;
@@ -309,36 +309,33 @@ static _RealEmitter_t _aoRealEmitters3D[ _DSOUND_REAL_EMITTERS_MAX_3D ];
 static FLinkRoot_t _oRealEmittersListFree3D;
 static FLinkRoot_t _oRealEmittersListActive3D;
 
-// The Xbox build gives each 3D buffer this rolloff curve (SetRolloffCurve in fxbaudio.cpp). Its points are spread
-// evenly from FAUDIO_MIN_RADIUS to the outer radius of the emitter, so a sound is almost at full volume near the
-// emitter and silent at its radius. DirectSound on Windows and the SDL mixer on macOS have only the inverse-distance
-// rolloff. So faudio_Install sets the listener rolloff factor to 0, and _ApplyRealEmittersChanges applies this
-// curve as part of the volume of each 3D buffer.
-static const f32 _afRolloffCurve[] = { 1.0f, 0.9f, 0.8f, 0.7f, 0.5f, 0.35f, 0.3f, 0.25f, 0.075f, 0.05f, 0.0f };
-#define _ROLLOFF_CURVE_POINTS		( sizeof( _afRolloffCurve ) / sizeof( _afRolloffCurve[ 0 ] ) )
+// The distance gain of the retail Xbox build. The retail default.xbe sets flMinDistance to 0.2 * the outer radius
+// (_ApplyRealEmittersChanges, 0x0025CE84) and the rolloff factor to 4 (faudio_Install, 0x0025ED9D), and its DirectSound
+// computes the gain at 0x00321077. The curve table of fxbaudio.cpp is in the retail data too, but no code reads it.
+// DirectSound on Windows and the SDL mixer on macOS get a listener rolloff factor of 0 from faudio_Install, and
+// _ApplyRealEmittersChanges applies this gain as part of the volume of each 3D buffer.
+#define _RETAIL_MIN_DISTANCE_FRACTION	( 0.2f )
+#define _RETAIL_ROLLOFF_FACTOR			( 4.0f )
 
-static f32 _RolloffCurveGain( f32 fDistance, f32 fRadiusOuter )
+static f32 _DistanceGain( f32 fDistance, f32 fRadiusOuter )
 {
-	f32 fRange = fRadiusOuter - FAUDIO_MIN_RADIUS;
-	if( fRange <= 0.0f )
+	f32 fMinDistance = _RETAIL_MIN_DISTANCE_FRACTION * fRadiusOuter;
+	if( fDistance <= fMinDistance )
 	{
-		return ( fDistance <= FAUDIO_MIN_RADIUS ) ? 1.0f : 0.0f;
+		return 1.0f;
 	}
-
-	f32 fPos = ( ( fDistance - FAUDIO_MIN_RADIUS ) / fRange ) * (f32)( _ROLLOFF_CURVE_POINTS - 1 );
-	if( fPos <= 0.0f )
+	if( fMinDistance <= 0.0f )
 	{
-		return _afRolloffCurve[ 0 ];
+		return 0.0f;
 	}
-	if( fPos >= (f32)( _ROLLOFF_CURVE_POINTS - 1 ) )
-	{
-		return _afRolloffCurve[ _ROLLOFF_CURVE_POINTS - 1 ];
-	}
-
-	u32 uIndex = (u32)fPos;
-	f32 fFraction = fPos - (f32)uIndex;
-	return _afRolloffCurve[ uIndex ] + ( ( _afRolloffCurve[ uIndex + 1 ] - _afRolloffCurve[ uIndex ] ) * fFraction );
+	return 1.0f / ( 1.0f + ( _RETAIL_ROLLOFF_FACTOR * ( ( FMATH_MIN( fDistance, fRadiusOuter ) / fMinDistance ) - 1.0f ) ) );
 }
+
+// The retail build scales each kind of sound when the console is set to stereo (faudio_Install, 0x0025F722 to 0x0025F75E).
+// 3D sounds keep their volume.
+#define _RETAIL_VOLUME_2D				( 0.4f )
+#define _RETAIL_VOLUME_SPEECH			( 0.64f )
+#define _RETAIL_VOLUME_MUSIC			( 0.24f )
 
 static DS3DBUFFER _oDSEmitterAttributes;
 static DSBUFFERDESC _oBufferDescription;
@@ -3300,9 +3297,7 @@ void CFAudioEmitter::SetVolume( f32 fVolume )
 	FASSERT(flinklist_IsLinkInList(poVirtualEmitter->paoVirtualEmittersListActive, flinklist_GetLinkPointer(poVirtualEmitter->paoVirtualEmittersListActive, poVirtualEmitter)));
 #endif
 
-	// The PC build cut every 2D emitter to a part of its volume, because its 3D sounds were quiet with the
-	// inverse-distance rolloff. The Xbox build plays a 2D emitter at its own volume, and the 3D sounds here
-	// follow the Xbox rolloff curve (see _afRolloffCurve), so this port has no 2D cut.
+	// The retail cut of 2D sounds is applied with the master volume (see _RETAIL_VOLUME_2D).
 	//
 	////
 
@@ -4246,7 +4241,7 @@ void _ApplyRealEmittersChanges( FLinkRoot_t *poVirtualEmittersListActive ) {
 
 						// Radius, Doppler.
 						// The listener rolloff factor is 0, so these distances give no distance gain (that comes
-						// from _afRolloffCurve). DSBCAPS_MUTE3DATMAXDISTANCE still mutes the buffer past the radius.
+						// from _DistanceGain). DSBCAPS_MUTE3DATMAXDISTANCE still mutes the buffer past the radius.
 						_oDSEmitterAttributes.flMaxDistance = poVirtualEmitter->fRadiusOuter;
 						_oDSEmitterAttributes.flMinDistance = FMATH_MIN( DS3D_DEFAULTMINDISTANCE, _oDSEmitterAttributes.flMaxDistance );
 
@@ -4260,11 +4255,11 @@ void _ApplyRealEmittersChanges( FLinkRoot_t *poVirtualEmittersListActive ) {
 					}
 				}
 
-				// The distance gain of a 3D emitter on the Xbox rolloff curve (see _afRolloffCurve).
+				// The distance gain of a 3D emitter (see _DistanceGain).
 				BOOL bRolloffChanged = FALSE;
 				if( ( poVirtualEmitter->uProperties & _EMITTER_PROPERTIES_3D ) && poVirtualEmitter->poVirtualListenerCurrent ) {
 					poVirtualEmitter->poVirtualListenerCurrent->poXfmCurrentOrientation_WS->TransformPointR( _oTempVec3A.v3, poVirtualEmitter->poVecCurrentPosition_WS->v3 );
-					f32 fGain = _RolloffCurveGain( _oTempVec3A.Mag(), poVirtualEmitter->fRadiusOuter );
+					f32 fGain = _DistanceGain( _oTempVec3A.Mag(), poVirtualEmitter->fRadiusOuter );
 					if( FMATH_FABS( fGain - poVirtualEmitter->fRolloffGain ) > 0.005f ) {
 						poVirtualEmitter->fRolloffGain = fGain;
 						bRolloffChanged = TRUE;
@@ -4275,10 +4270,13 @@ void _ApplyRealEmittersChanges( FLinkRoot_t *poVirtualEmittersListActive ) {
 				BOOL bVolumeChanged = ( FAudio_bMasterSfxVolChanged || ( poVirtualEmitter->uStateChanges & _EMITTER_STATE_CHANGE_VOLUME ) );
 				if( bVolumeChanged || bRolloffChanged ) {
 					fVolume = FAudio_fMasterSfxUnitVol * poVirtualEmitter->fVolumeDucked;
+					if( !( poVirtualEmitter->uProperties & _EMITTER_PROPERTIES_3D ) ) {
+						fVolume *= _RETAIL_VOLUME_2D;
+					}
 					FMATH_CLAMP_UNIT_FLOAT( fVolume );
 					s32 nVolume = _anVolumes[ fmath_FloatToU32( _UNIQUE_FLOAT_VOL_LEVEL_INDICES * fVolume ) ];
 					if( poVirtualEmitter->uProperties & _EMITTER_PROPERTIES_3D ) {
-						// The curve scales the amplitude, and DirectSound volume is in hundredths of a decibel.
+						// The gain scales the amplitude, and DirectSound volume is in hundredths of a decibel.
 						f32 fGain = poVirtualEmitter->fRolloffGain;
 						nVolume = ( fGain <= 0.00001f ) ? DSBVOLUME_MIN : ( nVolume + (s32)( 2000.0f * log10f( fGain ) ) );
 						FMATH_CLAMP( nVolume, DSBVOLUME_MIN, DSBVOLUME_MAX );
@@ -4441,7 +4439,7 @@ static void _StreamSeekToStart( _Stream_t *poStream )
 
 static f32 _StreamGain( const _Stream_t *poStream )
 {
-	f32 fVolume = poStream->fVolume * ( poStream->bTreatAsSfx ? FAudio_fMasterSfxUnitVol : FAudio_fMasterMusicUnitVol );
+	f32 fVolume = poStream->fVolume * ( poStream->bTreatAsSfx ? ( FAudio_fMasterSfxUnitVol * _RETAIL_VOLUME_SPEECH ) : ( FAudio_fMasterMusicUnitVol * _RETAIL_VOLUME_MUSIC ) );
 	FMATH_CLAMP_UNIT_FLOAT( fVolume );
 	return powf( 10.0f, (f32)_anVolumes[ fmath_FloatToU32( _UNIQUE_FLOAT_VOL_LEVEL_INDICES * fVolume ) ] * ( 1.0f / 2000.0f ) );
 }
@@ -4537,11 +4535,11 @@ static void _StreamApplyChanges( _Stream_t *poStream )
 		f32 fVolume = poStream->fVolume;
 		if( poStream->bTreatAsSfx )
 		{
-			fVolume *= FAudio_fMasterSfxUnitVol;
+			fVolume *= FAudio_fMasterSfxUnitVol * _RETAIL_VOLUME_SPEECH;
 		}
 		else
 		{
-			fVolume *= FAudio_fMasterMusicUnitVol;
+			fVolume *= FAudio_fMasterMusicUnitVol * _RETAIL_VOLUME_MUSIC;
 		}
 
 		FMATH_CLAMP_UNIT_FLOAT( fVolume );
