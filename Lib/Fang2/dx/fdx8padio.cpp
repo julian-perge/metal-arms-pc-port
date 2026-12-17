@@ -542,7 +542,7 @@ static void _XInputSample( _Device_t *poDevice, FPadio_Sample_t *poSample )
 		DEVPRINTF( "[ma] fpadio: xinput slot %u %s.\n", uSlot, bConnected ? "connected" : "disconnected" );
 		if( !bConnected )
 		{
-			fpadstick_Reset( &poDevice->oRightStick, FALSE );
+			fpadstick_Reset( &poDevice->oRightStick );
 		}
 	}
 
@@ -650,7 +650,7 @@ static void _RegisterXInputDevices( u32 uFirstSlot, u32 uSlotCount )
 		}
 
 		_abXInputPrevConnected[ uIndex ] = FALSE;
-		fpadstick_Reset( &poDevice->oRightStick, TRUE );
+		fpadstick_Reset( &poDevice->oRightStick );
 	}
 }
 
@@ -1355,7 +1355,7 @@ FPadio_Error_e fpadio_Install( const FPadio_Init_t *poInit /* = NULL */ )
 	_uVirtualButtons       = 0;
 	_szVirtualButtons[ 0 ] = 0;
 	fang_MemZero( _afVirtualSticks, sizeof( _afVirtualSticks ) );
-	fpadstick_Reset( &_oVirtualRightStick, TRUE );
+	fpadstick_Reset( &_oVirtualRightStick );
 	if( _pszVirtualPath && !*_pszVirtualPath )
 	{
 		_pszVirtualPath = NULL;
@@ -1594,7 +1594,7 @@ FPadio_Error_e fpadio_Install( const FPadio_Init_t *poInit /* = NULL */ )
 			}
 
 			_FindPadLayout( &( _aoDevices[ uIndex ] ), oEnumAxesCallbackParam.uAxisIndex );
-			fpadstick_Reset( &_aoDevices[ uIndex ].oRightStick, TRUE );
+			fpadstick_Reset( &_aoDevices[ uIndex ].oRightStick );
 
 			//// Acquire.
 			//

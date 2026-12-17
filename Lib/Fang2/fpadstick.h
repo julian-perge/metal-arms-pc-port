@@ -28,11 +28,12 @@ typedef struct {
 #define FPADSTICK_SCALE_X			( 0.85f )
 #define FPADSTICK_SCALE_Y			( 1.3f )
 
-// With bCalibrate FALSE the stick keeps the wide deadzone, as on the Xbox for a pad that comes after the start.
-static FINLINE void fpadstick_Reset( FPadStick_t *pStick, BOOL bCalibrate ) {
+// For each pad that connects. The Xbox build narrows the deadzone only of a pad that is there at the start. Here a pad
+// that comes back narrows it too, because a wireless pad can switch itself off during a game.
+static FINLINE void fpadstick_Reset( FPadStick_t *pStick ) {
 	pStick->fDeadzone = FPADSTICK_DEADZONE_START;
 	pStick->uDirections = 0;
-	pStick->eStep = bCalibrate ? FPADSTICK_STEP_PUSH : FPADSTICK_STEP_DONE;
+	pStick->eStep = FPADSTICK_STEP_PUSH;
 }
 
 static FINLINE void _fpadstick_Deadzone( f32 &rfValue, f32 fDeadzone ) {

@@ -392,7 +392,7 @@ static void _OpenNewGamepads( void )
 		_aoDevices[ uFree ].poGamepad   = poGamepad;
 		_aoDevices[ uFree ].nJoystickID = panIDs[ nIndex ];
 		_aoDevices[ uFree ].bVirtual    = ( 0 != _nVirtualID ) && ( _nVirtualID == panIDs[ nIndex ] );
-		fpadstick_Reset( &_aoDevices[ uFree ].oRightStick, !_bModuleInstalled );
+		fpadstick_Reset( &_aoDevices[ uFree ].oRightStick );
 
 		pszName = SDL_GetGamepadName( poGamepad );
 		if( !pszName )
@@ -827,9 +827,9 @@ FPadio_Error_e fpadio_Install( const FPadio_Init_t *poInit /* = NULL */ )
 		_VirtualPadAttach();
 	}
 
-	_OpenNewGamepads();
-
 	_bModuleInstalled = TRUE;
+
+	_OpenNewGamepads();
 
 	return FPADIO_NO_ERROR;
 
