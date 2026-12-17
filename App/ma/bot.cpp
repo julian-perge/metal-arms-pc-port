@@ -3333,11 +3333,17 @@ void CBot::HandleYawMovement( void ) {
 							fBaseRevsPerSec = fmath_Div( fAbsControlsRotateCW * fAbsControlsRotateCW * fAbsControlsRotateCW, m_pBotInfo_MountAim->fMountYawUnitIntoControlOverdriveThresh ) * m_pBotInfo_MountAim->fMountYawBaseRevsPerSec;
 						}
 
-						fYawRevsPerSec_WS = fBaseRevsPerSec + m_fYawUnitOverdrive*m_pBotInfo_MountAim->fMountYawOverdriveRevsPerSec;
+						f32 fOverdriveRevsPerSec = m_fYawUnitOverdrive*m_pBotInfo_MountAim->fMountYawOverdriveRevsPerSec;
 
 						if( m_nPossessionPlayerIndex >= 0 ) {
-							fYawRevsPerSec_WS *= Player_aPlayer[m_nPossessionPlayerIndex].ComputeLookSensitivityMultiplier();
+							// The Xbox multiplies both parts by the look sensitivity, which gives 1224 degrees per second at
+							// the top of the slider. Here a sensitivity above the middle leaves the overdrive as it is.
+							f32 fLookSensitivity = Player_aPlayer[m_nPossessionPlayerIndex].ComputeLookSensitivityMultiplier();
+							fBaseRevsPerSec *= fLookSensitivity;
+							fOverdriveRevsPerSec *= Gamepad_fTurnBoost * FMATH_MIN( fLookSensitivity, 1.0f );
 						}
+
+						fYawRevsPerSec_WS = fBaseRevsPerSec + fOverdriveRevsPerSec;
 
 					} else {//AI control is much simpler and simply lerps between 0.0f and max yaw speed
 						fYawRevsPerSec_WS = fAbsControlsRotateCW*fAbsControlsRotateCW*(m_pBotInfo_MountAim->fMountYawBaseRevsPerSec + m_pBotInfo_MountAim->fMountYawOverdriveRevsPerSec);
