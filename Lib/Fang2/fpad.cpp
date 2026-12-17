@@ -39,6 +39,7 @@ static BOOL _bModuleInstalled = FALSE;
 static FPad_Sample_t _aoSamples[ FPADIO_MAX_DEVICES ][ FPADIO_MAX_INPUTS ];
 static f32 _afInitialDelay[ FPADIO_MAX_DEVICES ][ FPADIO_MAX_INPUTS ], _afDelay[ FPADIO_MAX_DEVICES ][ FPADIO_MAX_INPUTS ];
 static BOOL _abFirstInitialDelay[ FPADIO_MAX_DEVICES ][ FPADIO_MAX_INPUTS ];
+static BOOL _abIgnoreUntilReleased[ FPADIO_MAX_DEVICES ][ FPADIO_MAX_INPUTS ];
 static f32 _fRepeatInitialDelay, _fRepeatDelay, _fHysteresisThresholdLow, _fHysteresisThresholdHigh;
 static u32 _uPreviousConnections, _uPreviousSamples;
 
@@ -97,6 +98,17 @@ void fpad_ZeroAllControllerSamples( void ) {
 
 	fang_MemZero( _aoSamples, sizeof( _aoSamples ) );
 
+}
+
+void fpad_IgnoreUntilReleased( FPad_Sample_t *poSample ) {
+	for( u32 uDev = 0; uDev < FPADIO_MAX_DEVICES; ++uDev ) {
+		for( u32 uIndex = 0; uIndex < FPADIO_MAX_INPUTS; ++uIndex ) {
+			if( poSample == &_aoSamples[ uDev ][ uIndex ] ) {
+				_abIgnoreUntilReleased[ uDev ][ uIndex ] = TRUE;
+				fang_MemZero( poSample, sizeof( *poSample ) );
+			}
+		}
+	}
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -306,6 +318,11 @@ u32 fpad_UpdateSamples( void )
 				//
 				poSample            = &( paoSamplesDev[ uIndex ] );
 				fTemp               = poIoSample->afInputValues[ uIndex ];
+				if( _abIgnoreUntilReleased[ uDev ][ uIndex ] )
+				{
+					_abIgnoreUntilReleased[ uDev ][ uIndex ] = ( FMATH_FABS( fTemp ) > _fHysteresisThresholdLow );
+					fTemp = 0.0f;
+				}
 				pbFirstInitialDelay = &( pabFirstInitialDelay[ uIndex ] );
 
 				if( FPAD_LATCH_ON & poSample->uLatches )

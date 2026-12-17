@@ -46,8 +46,8 @@ What the game must do for this driver, in every build configuration:
   largest so far.
 - "[ma] cutscene: start '<file>'" when a movie of a level starts, and "[ma] cutscene: end" when
   it ends or the player skips it.
-- MA_CUTSCENE_SKIP=1: let START skip a movie of a level on its first play. Without it a movie
-  can be skipped only after it has played once, as in the retail game.
+- "[ma] letterbox: start" and "[ma] letterbox: end" around a cutscene that the level plays itself,
+  with "[ma] letterbox: skip" between them when the player skips it.
 - "[ma] pause screen: open" when the pause screen opens.
 - MA_SOUND_PEAKS=1: log "[ma] sound peak src= name= dbfs= t=" once a second for each source that
   makes sound: src=movie, music and speech for the movie and the sound streams, sfx2d and sfx3d for
@@ -241,7 +241,6 @@ class Game:
             MA_LOG=str(self.log),
             MA_CAPTURE_DIR=str(self.stage / "cap"),
             MA_CAPTURE_EVERY="30",
-            MA_CUTSCENE_SKIP="1",
         )
         full.update(env)
         with (self.stage / "stdout.log").open("w", encoding="utf-8") as out:

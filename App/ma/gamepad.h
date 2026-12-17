@@ -114,6 +114,11 @@ extern GamepadMap_e gamepad_SetMapping( u32 nPortIndex, GamepadMap_e nMap );
 extern GamepadMap_e gamepad_GetMapping( u32 nPortIndex );
 extern void gamepad_ZeroControllerValues( void );
 
+// TRUE when the player presses A or Start, the buttons that skip a movie or a cutscene. fSecsPlayed is how long it
+// has played: a press in the first half second was meant for the game, such as a jump, so it does not count.
+// A press that skips is used up: both buttons read as released until the player lets go of them.
+extern BOOL gamepad_TakeSkipPress( u32 nPortIndex, f32 fSecsPlayed );
+
 extern BOOL gamepad_AxisSlider( f32 &rfNewValue,		// if TRUE is returned, the new value is stored here
 							    f32 fLastValue,			// the last value returned (changes will be made from here)
 								f32 fMin=0.0f,			// the min acceptable value stored in rfNewValue

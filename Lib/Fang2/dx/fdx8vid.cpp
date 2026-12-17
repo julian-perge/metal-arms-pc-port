@@ -30,6 +30,7 @@
 #include "fmesh.h"
 #include "fclib.h"
 #include "faudio.h"
+#include "fpadio.h"
 
 #include "floop.h"
 #include "fres.h"
@@ -200,6 +201,8 @@ static u32 _uRawWarpSkip;			// WM_INPUTs to drop after our own SetCursorPos warp
 static BOOL _bMouseLastPosValid;
 static POINT _oMouseLastPos;
 static HWND _hWnd;
+static HWND _hPictureWnd;			// Child of _hWnd that Present fills, NULL if Present fills _hWnd itself
+static u32 _nDefWindowProcDepth;	// Not 0 while DefWindowProc runs, also in its loop for a drag of the window frame
 static BOOL _bWeCreatedTheWindow;
 static BOOL _bBorderlessWindow;
 static DWORD _nWindowStyle;
@@ -297,6 +300,9 @@ static BOOL _CallWindowCallbackFunctions( FDX8VidEvent_e nEvent );
 	static LRESULT CALLBACK _UnSubclassD3DsWndProc( HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM lParam );
 	static WNDPROC _D3DSubclassedWndProc=NULL;
 	static void _RestoreLostDevice( void );
+#if !defined(__APPLE__)
+	static void _PlacePictureWindow( void );
+#endif
 #endif
 
 
@@ -2443,6 +2449,16 @@ static void _RestoreLostDevice( void )
 		fmovie2_Pause( TRUE );
 	}
 
+	// No frame runs until the device is back, so a motor that is on would stay on.
+	if( fpadio_IsInstalled() )
+	{
+		for( u32 uPad = 0; uPad < FPADIO_MAX_DEVICES; ++uPad )
+		{
+			fpadio_SetForcefeedback_XB( uPad, 0.0f, 0.0f );
+		}
+		fpadio_ApplyAllForcefeedbacks();
+	}
+
 	// Notify modules that we're about to reset the device...
 	_CallWindowCallbackFunctions( FDX8VID_EVENT_PRE_RESET );
 
@@ -2742,6 +2758,7 @@ static BOOL _CreateWindow( void )
 	_bRightMouseButton = FALSE;
 	_hCursor = 0;
 	_hWnd = 0;
+	_hPictureWnd = 0;
 
 	if( FAILED( FDX8_pD3D->GetAdapterIdentifier( _CurAdapterInfo.nD3DAdapterIndex, 0, &_AdapterID ) ) ) 
 	{
@@ -2802,6 +2819,9 @@ static BOOL _CreateWindow( void )
 		if( !bBorderless ) 
 		{
 			nWindowStyle = WS_POPUP | WS_VISIBLE | WS_CAPTION | WS_MINIMIZEBOX | WS_SYSMENU;
+#if !defined(__APPLE__)
+			nWindowStyle |= WS_THICKFRAME | WS_MAXIMIZEBOX | WS_CLIPCHILDREN;
+#endif
 		} 
 		else 
 		{
@@ -2845,6 +2865,13 @@ static BOOL _CreateWindow( void )
 				nWindowX, nWindowY, nWindowWidth, nWindowHeight,
 				(unsigned)FVid_Mode.nPixelsAcross, (unsigned)FVid_Mode.nPixelsDown,
 				(int)( WorkArea.right - WorkArea.left ), (int)( WorkArea.bottom - WorkArea.top ) );
+
+			// The user can give the window any shape. Present stretches the picture over its whole target window,
+			// and a multisampled swap chain takes no destination rectangle, so the target is a child window with
+			// the shape of the picture. A static control lets the mouse through to _hWnd.
+			_hPictureWnd = CreateWindow( TEXT( "STATIC" ), NULL, WS_CHILD | WS_VISIBLE | SS_OWNERDRAW, 0, 0, 0, 0,
+										 _hWnd, NULL, FVid_Win.hInstance, NULL );
+			_PlacePictureWindow();
 		}
 #endif
 	} 
@@ -3005,7 +3032,7 @@ static BOOL _CreateWindow( void )
 	_PresentationParms.BackBufferCount = 1;
 	_PresentationParms.MultiSampleType = FDX8Vid_nBackBufferMultisampleType;
 	_PresentationParms.SwapEffect = D3DSWAPEFFECT_DISCARD;
-	_PresentationParms.hDeviceWindow = _hWnd;
+	_PresentationParms.hDeviceWindow = _hPictureWnd ? _hPictureWnd : _hWnd;
 	// Present windowed even for "fullscreen": there is no display mode
 	// switch in this port, so an exclusive swapchain can only ever paint an
 	// 800x600 block somewhere on a native-resolution desktop. Windowed
@@ -3419,6 +3446,19 @@ static LRESULT CALLBACK _UnSubclassD3DsWndProc( HWND hWnd, UINT nMsg, WPARAM wPa
 	}
 }
 
+#if !defined(__APPLE__)
+// Gives the picture the largest size that fits in the window with its own shape, and centres it.
+static void _PlacePictureWindow( void )
+{
+	RECT Client;
+	GetClientRect( _hWnd, &Client );
+	const int nWidth = FMATH_MIN( Client.right, MulDiv( Client.bottom, FVid_Mode.nPixelsAcross, FVid_Mode.nPixelsDown ) );
+	const int nHeight = FMATH_MIN( Client.bottom, MulDiv( Client.right, FVid_Mode.nPixelsDown, FVid_Mode.nPixelsAcross ) );
+	SetWindowPos( _hPictureWnd, NULL, ( Client.right - nWidth ) / 2, ( Client.bottom - nHeight ) / 2, nWidth, nHeight,
+		SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOCOPYBITS );
+}
+#endif
+
 static LRESULT CALLBACK _WndProc( HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM lParam ) 
 {
 	switch( nMsg ) 
@@ -3480,19 +3520,53 @@ static LRESULT CALLBACK _WndProc( HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM lP
 		else 
 		{
 			_bMinimized = FALSE;
+#if !defined(__APPLE__)
+			if( _hPictureWnd )
+			{
+				_PlacePictureWindow();
+			}
+#endif
 		}
 		break;
 
 #if !defined(__APPLE__)
-	// A display with another scaling gives the window a title bar of another size. These two keep the picture at
-	// its size in pixels when the user moves the window there.
+	case WM_GETMINMAXINFO:
+		// Mouse look needs room around the centre, see _RAW_WARP_MARGIN.
+		if( _hPictureWnd )
+		{
+			( (MINMAXINFO *)lParam )->ptMinTrackSize.x = 400;
+			( (MINMAXINFO *)lParam )->ptMinTrackSize.y = 300;
+			return 0;
+		}
+		break;
+
+	case WM_DRAWITEM:
+		// The picture window needs its content again. No frame runs while the user drags the frame of the window,
+		// so the last picture fills the new size.
+		if( _bReady )
+		{
+			FDX8_pDev->Present( NULL, NULL, NULL, NULL );
+		}
+		return TRUE;
+
+	// A display with another scaling gives the window a title bar of another size. These two keep the size in pixels
+	// inside the frame when the user moves the window there. A maximized or snapped window goes back to its normal
+	// size later, so that is the size that counts.
 	case WM_GETDPISCALEDSIZE:
 		if( !_bBorderlessWindow )
 		{
 			typedef BOOL ( WINAPI *_AdjustForDpi_t )( LPRECT, DWORD, BOOL, DWORD, UINT );
 			const _AdjustForDpi_t pAdjustForDpi =
 				(_AdjustForDpi_t)(void *)GetProcAddress( GetModuleHandleA( "user32.dll" ), "AdjustWindowRectExForDpi" );
-			RECT Rect = { 0, 0, FVid_Mode.nPixelsAcross, FVid_Mode.nPixelsDown };
+			WINDOWPLACEMENT Placement;
+			Placement.length = sizeof( Placement );
+			GetWindowPlacement( hWnd, &Placement );
+			const RECT &Normal = Placement.rcNormalPosition;
+			RECT Window, Rect;
+			GetWindowRect( hWnd, &Window );
+			GetClientRect( hWnd, &Rect );
+			Rect.right += ( Normal.right - Normal.left ) - ( Window.right - Window.left );
+			Rect.bottom += ( Normal.bottom - Normal.top ) - ( Window.bottom - Window.top );
 			if( pAdjustForDpi && pAdjustForDpi( &Rect, GetWindowLong( hWnd, GWL_STYLE ), FALSE, 0, (UINT)wParam ) )
 			{
 				SIZE *pSize = (SIZE *)lParam;
@@ -3515,8 +3589,8 @@ static LRESULT CALLBACK _WndProc( HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM lP
 #endif
 
 	case WM_SETCURSOR:
-		// Turn off Windows cursor in fullscreen mode...
-		if( _bReady ) 
+		// Turn off Windows cursor in fullscreen mode. The frame of a window keeps it, for a drag...
+		if( _bReady && LOWORD( lParam ) == HTCLIENT ) 
 		{
 			if( FVid_Mode.nFlags & FVID_MODEFLAG_WINDOWED ) 
 			{
@@ -3538,8 +3612,9 @@ static LRESULT CALLBACK _WndProc( HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM lP
 	case WM_INPUT:
 		// Raw mouse deltas for mouse look. Registered without RIDEV_INPUTSINK,
 		// so these only arrive while we have focus; belt and braces check
-		// _bHaveFocus anyway.
-		if( _bReady && _bHaveFocus )
+		// _bHaveFocus anyway. A drag of the window frame is not mouse look, and
+		// the warp to the centre would pull the frame out of the hand.
+		if( _bReady && _bHaveFocus && _nDefWindowProcDepth == 0 )
 		{
 			RAWINPUT oRaw;
 			UINT ucbSize = sizeof( oRaw );
@@ -3787,7 +3862,10 @@ static LRESULT CALLBACK _WndProc( HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM lP
 		return 0;
 	}
 
-	return DefWindowProc( hWnd, nMsg, wParam, lParam );
+	_nDefWindowProcDepth++;
+	const LRESULT nResult = DefWindowProc( hWnd, nMsg, wParam, lParam );
+	_nDefWindowProcDepth--;
+	return nResult;
 }
 
 

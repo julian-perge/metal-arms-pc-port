@@ -382,7 +382,6 @@ class Game:
             MA_LOG=str(self.log),
             MA_CAPTURE_DIR=str(self.stage / "cap"),
             MA_CAPTURE_EVERY="30",
-            MA_CUTSCENE_SKIP="1",
         )
         full.update(env)
         self.proc = DesktopTask(
