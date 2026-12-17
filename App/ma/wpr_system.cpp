@@ -4636,7 +4636,9 @@ static Wpr_DataTypes_NavCode_e _AdvSettings_Work( void ) {
 				if( nCache2 != _MenuState.nASVibrationTicks ) {
 					fPercent = _TICKS_TO_PERCENT( _MenuState.nASVibrationTicks, _MENU_ITEMS_AS_NUM_TICKS );
 
-					fsndfx_Play2D( _ahSounds[WPR_DATATYPES_SOUNDS_VOLUME_ADJUST], fPercent );
+					// PC port: this slider and the look sensitivity click at full volume. The Xbox build uses the
+					// slider value as the volume of the click, which sounds like a change of the game volume.
+					fsndfx_Play2D( _ahSounds[WPR_DATATYPES_SOUNDS_VOLUME_ADJUST] );
 					fforce_SetMasterIntensity( _MenuState.nControllerIndex, fPercent );
 					fforce_Kill( &_MenuState.hASForceFeedback );
 					
@@ -4661,7 +4663,7 @@ static Wpr_DataTypes_NavCode_e _AdvSettings_Work( void ) {
 				FMATH_CLAMP( _MenuState.nASLookSensitivity, 0, (_MENU_ITEMS_AS_NUM_TICKS-1) );
 
 				if( nCache2 != _MenuState.nASLookSensitivity ) {
-                    fsndfx_Play2D( _ahSounds[WPR_DATATYPES_SOUNDS_VOLUME_ADJUST], _TICKS_TO_PERCENT( _MenuState.nASLookSensitivity, _MENU_ITEMS_AS_NUM_TICKS ) );
+                    fsndfx_Play2D( _ahSounds[WPR_DATATYPES_SOUNDS_VOLUME_ADJUST] );
 				}
 				break;
 
