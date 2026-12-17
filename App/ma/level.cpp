@@ -1395,6 +1395,7 @@ static void _LoadBotTalkData( void );
 static void _LoadCollectableOverrideCSV( void );
 static void _InitAndPlayFirstMusic( void );
 static void _MusicWork( void );
+static void _ResetDuck( void );
 static void _StopStream( _Stream_e nStreamIndex );
 BOOL		_level_IsPlaying (_Stream_e eWhichStream);
 //////////////////////////////////////
@@ -1757,9 +1758,7 @@ BOOL level_Load( cchar *pszLevelTitle, BOOL bShowLoadingScreen, cwchar *pwszLoad
 			goto _LevelLoadError;
 		}
 
-		//set up the audio ducking variables here.
-		_LDData.fDuckVolume = 1.0f;
-		_LDData.nDuckCount = 0;
+		_ResetDuck();
 
 	loadingscreen_Update("Initializing and playing music");
 		_InitAndPlayFirstMusic();
@@ -1928,6 +1927,7 @@ void level_Unload( void ) {
 		//stop any sounds that might still be playing.
 		//CFAudioEmitter::DestroyAll();  //Currently problematic
 		level_StopAllStreams();
+		_ResetDuck();	// a talk that is cut off here does not end, so it does not unduck
 		Level_hStreamingAudioTable = FGAMEDATA_INVALID_TABLE_HANDLE;
 		Level_hInventoryTable = FGAMEDATA_INVALID_TABLE_HANDLE;
 		Level_nNumStreamingAudioEntries = 0;
@@ -2475,6 +2475,7 @@ void level_CheckpointRestore( void ) {
 
 	//restore the music info data...
 	CFCheckPoint::LoadData( (void*) &_LMData, sizeof( _LevelMusicData_t ) );
+	level_FadeMusicVolume( _LDData.fDuckVolume, _LEVEL_AUDIO_DUCK_TIME );	// the checkpoint may have saved a ducked volume
 
 	//restore the stream info
 	for( i=0; i < _STREAM_COUNT; i++ ) {
@@ -2807,13 +2808,21 @@ void level_DuckAudio( f32 fDuckVol/*= LEVEL_DEFAULT_DUCK_VOLUME*/ ) {
 }
 
 void level_UnduckAudio( void ) {
-	FASSERT( _LDData.nDuckCount > 0 );
+	if( _LDData.nDuckCount <= 0 ) {
+		return;	// _ResetDuck() came while the talk was on
+	}
 	_LDData.nDuckCount--;
 	if( _LDData.nDuckCount == 0 ) {
 		_LDData.fDuckVolume = 1.0f;
 		level_FadeMusicVolume( _LDData.fDuckVolume, _LEVEL_AUDIO_DUCK_TIME );
 		CFAudioEmitter::DuckAll( _LDData.fDuckVolume );
 	}
+}
+
+static void _ResetDuck( void ) {
+	_LDData.nDuckCount = 0;
+	_LDData.fDuckVolume = 1.0f;
+	CFAudioEmitter::DuckAll( 1.0f );
 }
 
 static void _StopStream( _Stream_e nStreamIndex ) {

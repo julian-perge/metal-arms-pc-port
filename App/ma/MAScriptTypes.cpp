@@ -3142,6 +3142,9 @@ cell AMX_NATIVE_CALL CMAST_BTIWrapper::BTI_InitBTI( AMX *pAMX, cell *aParams )
 			return((cell) 0 );
 		}
 		pBotTalk->SetTalkReason(TALKACTIVITY2_AMBIENT);
+		// The retail build ducks the other sounds only for the few scripts that call BTI_DuckAudWhenPlay().
+		// A fight covers the voices of the others, so here every talk of a script ducks them.
+		pBotTalk->DuckAudioWhenPlaying( TRUE );
 	}
 	else
 	{
