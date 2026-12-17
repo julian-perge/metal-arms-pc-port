@@ -30,6 +30,7 @@
 #include "fres.h"
 #include "fclib.h"
 #include "fpadio.h"
+#include "fdx8padmap.h"
 
 
 
@@ -65,6 +66,11 @@ typedef struct {
 	u32 uAxis, uButtons;
 
 	u8 auAxesOffset[ 8 ]; // Can't have more than 8 axes.
+
+	u8 auPadInputs[ PADMAP_CONTROLS ]; // As in fdx8padmap.h, but each axis is its place in DIJOYSTATE2.
+	// Bit n: axis n has left the exact middle. DirectInput puts each axis there until the first report of the pad, and a
+	// trigger that uses the whole axis would read as half pulled.
+	u32 uAxesMoved;
 } _Device_t;
 
 typedef struct {
@@ -160,6 +166,13 @@ static BOOL _XInputLoad( void )
 	if( _pfnXInputGetState )
 	{
 		return TRUE;
+	}
+
+	// Test hook: DirectInput reads every pad, as on a computer with no XInput DLL.
+	if( getenv( "MA_NO_XINPUT" ) )
+	{
+		DEVPRINTF( "[ma] fpadio: MA_NO_XINPUT is set; DirectInput/keyboard only.\n" );
+		return FALSE;
 	}
 
 	for( uIndex = 0; uIndex < ( sizeof( _apszModules ) / sizeof( _apszModules[ 0 ] ) ); ++uIndex )
@@ -653,6 +666,174 @@ static BOOL _IsXInputDevice( LPDIRECTINPUTDEVICE8 poDIDevice )
 	return ( wcsstr( oProp.wszPath, L"IG_" ) || wcsstr( oProp.wszPath, L"ig_" ) ) ? TRUE : FALSE;
 }
 
+// - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
+
+//// DirectInput pads.
+//
+// DirectInput numbers the buttons and axes as the pad reports them, and each brand has its own order. fdx8padmap.h has
+// one row for each known pad. This table has the game input of each control in a row, the same one that _XInputSample
+// sets for that control of an Xbox pad.
+//
+static const struct {
+	FPadio_InputID_e eInput;
+	f32 fSign;
+} _aoPadControls[ PADMAP_CONTROLS ] = {
+	{ FPADIO_INPUT_CROSS_BOTTOM,           +1.0f },
+	{ FPADIO_INPUT_CROSS_RIGHT,            +1.0f },
+	{ FPADIO_INPUT_CROSS_LEFT,             +1.0f },
+	{ FPADIO_INPUT_CROSS_TOP,              +1.0f },
+	{ FPADIO_INPUT_XB_ABUTTON_WHITE,       +1.0f },	// left shoulder
+	{ FPADIO_INPUT_XB_ABUTTON_BLACK,       +1.0f },	// right shoulder
+	{ FPADIO_INPUT_TRIGGER_LEFT,           +1.0f },
+	{ FPADIO_INPUT_TRIGGER_RIGHT,          +1.0f },
+	{ FPADIO_INPUT_XB_DBUTTON_BACK,        +1.0f },
+	{ FPADIO_INPUT_START,                  +1.0f },
+	{ FPADIO_INPUT_XB_DBUTTON_STICK_LEFT,  +1.0f },
+	{ FPADIO_INPUT_XB_DBUTTON_STICK_RIGHT, +1.0f },
+	{ FPADIO_INPUT_STICK_LEFT_Y,           +1.0f },	// up, down, left, right
+	{ FPADIO_INPUT_STICK_LEFT_Y,           -1.0f },
+	{ FPADIO_INPUT_STICK_LEFT_X,           -1.0f },
+	{ FPADIO_INPUT_STICK_LEFT_X,           +1.0f },
+	{ FPADIO_INPUT_STICK_RIGHT_Y,          +1.0f },	// up, down, left, right
+	{ FPADIO_INPUT_STICK_RIGHT_Y,          -1.0f },
+	{ FPADIO_INPUT_STICK_RIGHT_X,          -1.0f },
+	{ FPADIO_INPUT_STICK_RIGHT_X,          +1.0f },
+	{ FPADIO_INPUT_DPAD_Y,                 +1.0f },	// up, down, left, right
+	{ FPADIO_INPUT_DPAD_Y,                 -1.0f },
+	{ FPADIO_INPUT_DPAD_X,                 -1.0f },
+	{ FPADIO_INPUT_DPAD_X,                 +1.0f },
+};
+
+static void _FindPadLayout( _Device_t *poDevice, u32 uAxisCount )
+{
+	DIDEVICEINSTANCE oInstance;
+	const u8 *pauLayout = PadMap_auCommon;
+	cchar *pszLayout = "for an unknown pad";
+	u32 uIndex, uPlace, uKinds = 0, uPlaces = 8;
+	u8 auPlaces[ 8 ] = { 0, 1, 2, 3, 4, 5, 6, 7 }, uInput;
+
+	// The axes tell the common kinds of an unknown pad apart. Bits 2 to 5 are Z, Rx, Ry and Rz. A pad with Rz has Z and
+	// Rz on the right stick. Without Rz it is Rx and Ry, and then Z is the trigger axis of an Xbox pad.
+	for( uIndex = 0; uIndex < uAxisCount; ++uIndex )
+	{
+		uKinds |= ( 1 << poDevice->auAxesOffset[ uIndex ] );
+	}
+	switch( uKinds & 0x3C )
+	{
+		case 0x1C:	pauLayout = PadMap_auXbox;		break;
+		case 0x18:	pauLayout = PadMap_auRotation;	break;
+	}
+
+	fang_MemZero( &oInstance, sizeof( oInstance ) );
+	oInstance.dwSize = sizeof( oInstance );
+	poDevice->poDIDevice->GetDeviceInfo( &oInstance );
+
+	if( _IsXInputDevice( poDevice->poDIDevice ) )
+	{
+		// The table has rows for some of these pads with two trigger axes, which DirectInput never reports for them.
+		pauLayout = PadMap_auXbox;
+		pszLayout = "of an Xbox pad";
+	}
+	else
+	{
+		for( uIndex = 0; uIndex < ( sizeof( PadMap_aoRows ) / sizeof( PadMap_aoRows[ 0 ] ) ); ++uIndex )
+		{
+			if( MAKELONG( PadMap_aoRows[ uIndex ].uVendor, PadMap_aoRows[ uIndex ].uProduct ) == (LONG)oInstance.guidProduct.Data1 )
+			{
+				break;
+			}
+		}
+		if( uIndex < ( sizeof( PadMap_aoRows ) / sizeof( PadMap_aoRows[ 0 ] ) ) )
+		{
+			pauLayout = PadMap_aoRows[ uIndex ].auInput;
+			pszLayout = "from the pad table";
+
+			// A row counts the axes as SDL does: in the order of DIJOYSTATE2, and two axes of the same kind count as two.
+			uPlaces = 0;
+			for( uPlace = 0; uPlace < 8; ++uPlace )
+			{
+				for( uIndex = 0; uIndex < uAxisCount; ++uIndex )
+				{
+					if( ( uPlaces < 8 ) && ( uPlace == poDevice->auAxesOffset[ uIndex ] ) )
+					{
+						auPlaces[ uPlaces++ ] = (u8)uPlace;
+					}
+				}
+			}
+		}
+	}
+	DEVPRINTF( "[ma] fpadio: port %u: \"%s\" (%04x:%04x, %u axes) has the layout %s.\n", (u32)( poDevice - _aoDevices ), poDevice->oInfo.szName,
+		LOWORD( oInstance.guidProduct.Data1 ), HIWORD( oInstance.guidProduct.Data1 ), uAxisCount, pszLayout );
+
+	for( uIndex = 0; uIndex < PADMAP_CONTROLS; ++uIndex )
+	{
+		uInput = pauLayout[ uIndex ];
+		if( PADMAP_AXIS == ( uInput & PADMAP_KIND ) )
+		{
+			uInput = ( ( uInput & 7 ) < uPlaces ) ? (u8)( ( uInput & ~7 ) | auPlaces[ uInput & 7 ] ) : 0;
+		}
+		poDevice->auPadInputs[ uIndex ] = uInput;
+	}
+}
+
+static f32 _PadInputValue( u8 uInput, const DIJOYSTATE2 *poState, u32 uAxesMoved )
+{
+	static const u8 _auHat[ 8 ] = { 0x1, 0x3, 0x2, 0x6, 0x4, 0xC, 0x8, 0x9 };	// from up, clockwise
+	f32 fValue;
+
+	switch( uInput & PADMAP_KIND )
+	{
+		case PADMAP_BUTTON:
+			return ( poState->rgbButtons[ uInput & ~PADMAP_KIND ] & 0x80 ) ? 1.0f : 0.0f;
+
+		case PADMAP_HAT:
+			if( 0xFFFF == LOWORD( poState->rgdwPOV[ 0 ] ) )
+			{
+				return 0.0f;
+			}
+			return ( uInput & _auHat[ ( ( poState->rgdwPOV[ 0 ] + 2250 ) / 4500 ) & 7 ] ) ? 1.0f : 0.0f;
+
+		case PADMAP_AXIS:
+			fValue = (f32)( ( (const s32 *)poState )[ uInput & 7 ] ) * _OO_AXIS_RANGE_MAX;
+			if( uInput & PADMAP_AXIS_MIRROR )
+			{
+				fValue = -fValue;
+			}
+			if( !( uInput & PADMAP_AXIS_HALF ) )
+			{
+				fValue = ( uAxesMoved & ( 1 << ( uInput & 7 ) ) ) ? ( ( fValue + 1.0f ) * 0.5f ) : 0.0f;
+			}
+			// The game fires at any trigger value that is not 0, so a rounding error must not stay.
+			FMATH_CLAMP( fValue, 0.0f, 1.0f );
+			return fValue;
+	}
+	return 0.0f;
+}
+
+static void _DirectInputSample( _Device_t *poDevice, const DIJOYSTATE2 *poState, FPadio_Sample_t *poSample )
+{
+	f32 *paf = poSample->afInputValues;
+	u32 uIndex;
+
+	for( uIndex = 0; uIndex < 8; ++uIndex )
+	{
+		poDevice->uAxesMoved |= ( 0 != ( (const s32 *)poState )[ uIndex ] ) << uIndex;
+	}
+
+	fang_MemZero( paf, sizeof( poSample->afInputValues ) );
+	for( uIndex = 0; uIndex < PADMAP_CONTROLS; ++uIndex )
+	{
+		paf[ _aoPadControls[ uIndex ].eInput - 1 ] += _aoPadControls[ uIndex ].fSign * _PadInputValue( poDevice->auPadInputs[ uIndex ], poState, poDevice->uAxesMoved );
+	}
+
+	_ApplyDeadzone( paf[ FPADIO_INPUT_STICK_LEFT_X - 1 ] );
+	_ApplyDeadzone( paf[ FPADIO_INPUT_STICK_LEFT_Y - 1 ] );
+	_RenormalizeStick( paf[ FPADIO_INPUT_STICK_LEFT_X - 1 ], paf[ FPADIO_INPUT_STICK_LEFT_Y - 1 ] );
+	_ApplyDeadzone( paf[ FPADIO_INPUT_STICK_RIGHT_X - 1 ] );
+	_ApplyDeadzone( paf[ FPADIO_INPUT_STICK_RIGHT_Y - 1 ] );
+	_RenormalizeStick( paf[ FPADIO_INPUT_STICK_RIGHT_X - 1 ], paf[ FPADIO_INPUT_STICK_RIGHT_Y - 1 ] );
+}
+
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
 BOOL CALLBACK _EnumDevicesCallback( LPCDIDEVICEINSTANCE pDevInst, LPVOID pParam )
@@ -769,6 +950,7 @@ BOOL CALLBACK _EnumAxesCallback( LPCDIDEVICEOBJECTINSTANCE pDevInst, LPVOID pPar
 else
 {
 FASSERT_NOW_MSG( "THIS IS VERY BAD!!" );
+return DIENUM_CONTINUE;	// DIJOYSTATE2 has no place for it, and SDL does not count it
 }
 	//
 	////
@@ -1406,6 +1588,8 @@ FPadio_Error_e fpadio_Install( const FPadio_Init_t *poInit /* = NULL */ )
 				continue;
 			}
 
+			_FindPadLayout( &( _aoDevices[ uIndex ] ), oEnumAxesCallbackParam.uAxisIndex );
+
 			//// Acquire.
 			//
 			if( FAILED( _aoDevices[ uIndex ].poDIDevice->Acquire() ) )
@@ -1663,7 +1847,7 @@ DWORD WINAPI _fpadio_SamplingThread( LPVOID pParam ) {
 	FPadio_Sample_t *poTempSample;
 	FPadio_Sample_t oTempSynth;
 	DIJOYSTATE2 oTempState;
-	u32 uIndex, uTemp, uCount;
+	u32 uIndex;
 	f32 *pafInputValues, fX, fY;
 
 	do {
@@ -1713,6 +1897,14 @@ DWORD WINAPI _fpadio_SamplingThread( LPVOID pParam ) {
 				
 				poTempSample->bValid = TRUE;
 				pafInputValues = poTempSample->afInputValues;
+
+				if( FPADIO_INPUT_EMULATION_PLATFORM_NONE == _auInputEmulationPlatform[ uIndex ] ) {
+					_DirectInputSample( poTempDevice, &oTempState, poTempSample );
+					if( poTempDevice->bSynthMerged ) {
+						_MergeKeyboardInto( poTempSample, &oTempSynth );
+					}
+					continue;
+				}
 
 
 				/////////////
@@ -1825,20 +2017,6 @@ DWORD WINAPI _fpadio_SamplingThread( LPVOID pParam ) {
 					pafInputValues[ ( FPADIO_INPUT_GC_DBUTTON_TRIGGER_RIGHT - 1 ) ] = _auInputEmulationMap[ 15 ] ? ( ( oTempState.rgbButtons[ _auInputEmulationMap[ 15 ] - 1 ] & 0x80 ) ? 1.0f : 0.0f ) : 0.0f;
 					pafInputValues[ ( FPADIO_INPUT_GC_DBUTTON_TRIGGER_LEFT  - 1 ) ] = _auInputEmulationMap[ 16 ] ? ( ( oTempState.rgbButtons[ _auInputEmulationMap[ 16 ] - 1 ] & 0x80 ) ? 1.0f : 0.0f ) : 0.0f;
 
-				} else {
-					// UNKNOWN PLATFORM
-
-					//// Axes.
-					for( uTemp = 0; uTemp < poTempDevice->uAxis; ++uTemp ) {
-						pafInputValues[ uTemp ] = ( (f32)( ((s32 *)&oTempState)[ poTempDevice->auAxesOffset[ uTemp ] ] ) * _OO_AXIS_RANGE_MAX );
-					}
-					
-					uCount = uTemp;
-
-					//// Buttons.
-					for( uTemp = 0; uTemp < poTempDevice->uButtons; ++uTemp ) {
-						pafInputValues[ uCount + uTemp ] = ( oTempState.rgbButtons[ uTemp ] & 0x80 ) ? 1.0f : 0.0f;
-					}
 				}
 
 				//// Legacy DirectInput pad co-sourcing port 0 with the keyboard

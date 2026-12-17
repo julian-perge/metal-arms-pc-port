@@ -255,6 +255,22 @@ if(MA_BINK_BACKEND STREQUAL "internal")
 endif()
 
 # ---------------------------------------------------------------------------
+# Pad checks: the program of tools/pad_check.sh and the stand-in dinput8.dll of tools/check_pads.py.
+# ---------------------------------------------------------------------------
+# The DLL gets a folder of its own, because an exe loads the dinput8.dll that lies next to it.
+# pad_check.cpp replaces two functions of fdx8vid.cpp, and the linker takes the first definition.
+if(NOT MA_MACOS AND TARGET bink_internal)
+  add_executable(pad_check EXCLUDE_FROM_ALL tools/pad_check.cpp)
+  target_link_libraries(pad_check PRIVATE fang2win bink_internal)
+  target_link_options(pad_check PRIVATE -Wl,--allow-multiple-definition)
+  add_library(pad_standin SHARED EXCLUDE_FROM_ALL tools/pad_standin.cpp)
+  target_link_libraries(pad_standin PRIVATE dxguid)
+  target_link_options(pad_standin PRIVATE -Wl,--kill-at)
+  set_target_properties(pad_standin PROPERTIES PREFIX "" OUTPUT_NAME dinput8
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/pad-standin")
+endif()
+
+# ---------------------------------------------------------------------------
 # ma_win -- the game.
 # ---------------------------------------------------------------------------
 # App/ma/win/main_win.cpp is not an original game file: the retail PC build
