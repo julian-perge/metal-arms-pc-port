@@ -179,7 +179,7 @@ extern void level_SetCurStreamVolume( f32 fNewVolume );
 extern void level_RestartAllStreams( void );
 
 // everything played with the speech interface will be registered as a sound effect stream
-extern void level_PlayStreamingSpeech( cchar *pszName, f32 fMaxVol, u32 nLoopCount=1 );
+extern void level_PlayStreamingSpeech( cchar *pszName, f32 fMaxVol, u32 nLoopCount=1, BOOL bTransmission=FALSE );
 extern void level_StopStreamingSpeech( void );
 extern BOOL level_IsStreamingSpeechPlaying( void );
 extern BOOL level_IsMusicPlaying( void );

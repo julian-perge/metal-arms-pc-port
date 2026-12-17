@@ -58,6 +58,7 @@ struct _Stream_t
 	LPDIRECTSOUNDBUFFER8 poDSBuffer;
 
 	f32	fVolume;
+	f32 fRetailVolume;	// _RETAIL_VOLUME_SPEECH, _RETAIL_VOLUME_TRANSMISSION or _RETAIL_VOLUME_MUSIC
 	f32 fPanLeftRight;
 	f32 fFrequencyInHz;
 	f32 fFrequencyFactor;
@@ -335,6 +336,7 @@ static f32 _DistanceGain( f32 fDistance, f32 fRadiusOuter )
 // 3D sounds keep their volume.
 #define _RETAIL_VOLUME_2D				( 0.4f )
 #define _RETAIL_VOLUME_SPEECH			( 0.64f )
+#define _RETAIL_VOLUME_TRANSMISSION		( 0.8f )	// Speech_Play() of a script and the HUD transmissions (0x0025E505)
 #define _RETAIL_VOLUME_MUSIC			( 0.24f )
 
 static DS3DBUFFER _oDSEmitterAttributes;
@@ -4430,7 +4432,7 @@ static void _StreamSeekToStart( _Stream_t *poStream )
 
 static f32 _StreamGain( const _Stream_t *poStream )
 {
-	f32 fVolume = poStream->fVolume * ( poStream->bTreatAsSfx ? ( FAudio_fMasterSfxUnitVol * _RETAIL_VOLUME_SPEECH ) : ( FAudio_fMasterMusicUnitVol * _RETAIL_VOLUME_MUSIC ) );
+	f32 fVolume = poStream->fVolume * poStream->fRetailVolume * ( poStream->bTreatAsSfx ? FAudio_fMasterSfxUnitVol : FAudio_fMasterMusicUnitVol );
 	FMATH_CLAMP_UNIT_FLOAT( fVolume );
 	return powf( 10.0f, (f32)_anVolumes[ fmath_FloatToU32( _UNIQUE_FLOAT_VOL_LEVEL_INDICES * fVolume ) ] * ( 1.0f / 2000.0f ) );
 }
@@ -4523,15 +4525,7 @@ static void _StreamApplyChanges( _Stream_t *poStream )
 
 	if( poStream->uStateChanges & _STREAM_STATE_CHANGE_VOLUME )
 	{
-		f32 fVolume = poStream->fVolume;
-		if( poStream->bTreatAsSfx )
-		{
-			fVolume *= FAudio_fMasterSfxUnitVol * _RETAIL_VOLUME_SPEECH;
-		}
-		else
-		{
-			fVolume *= FAudio_fMasterMusicUnitVol * _RETAIL_VOLUME_MUSIC;
-		}
+		f32 fVolume = poStream->fVolume * poStream->fRetailVolume * ( poStream->bTreatAsSfx ? FAudio_fMasterSfxUnitVol : FAudio_fMasterMusicUnitVol );
 
 		FMATH_CLAMP_UNIT_FLOAT( fVolume );
 
@@ -4965,6 +4959,7 @@ CFAudioStream *CFAudioStream::Create( cchar *pszName, BOOL bWillBeUsedForMusic/*
 	poStream->fSecondsPlayed         = 0.0f;
 	poStream->fSecondsToPlay         = oHeader.fSecs;
 	poStream->fVolume                = 1.0f;
+	poStream->fRetailVolume          = ( bWillBeUsedForMusic ) ? _RETAIL_VOLUME_MUSIC : _RETAIL_VOLUME_SPEECH;
 	poStream->fPanLeftRight          = 0.0f;
 	poStream->fFrequencyFactor       = 1.0f;
 	poStream->bIsActive              = TRUE;
@@ -5062,6 +5057,15 @@ void CFAudioStream::DestroyAll( void )
 	}
 
 } // CFAudioStream::DestroyAll
+
+void CFAudioStream::SetTransmission( void )
+{
+	_Stream_t *poStream = (_Stream_t *)fang_Ptr( m_uData );
+
+	poStream->fRetailVolume  = _RETAIL_VOLUME_TRANSMISSION;
+	poStream->uStateChanges |= _STREAM_STATE_CHANGE_VOLUME;
+
+} // CFAudioStream::SetTransmission
 
 void CFAudioStream::SetVolume( f32 fVolume )
 {

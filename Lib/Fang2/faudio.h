@@ -238,6 +238,7 @@ public:
 	void Destroy( void );
 		
 	void SetVolume( f32 fVolume );	// Changes are applied only if they're significant.
+	void SetTransmission( void );	// Plays a speech stream at the louder level of a transmission.
 	
 	void SetEndOfPlayCallback( FAudio_StreamEndOfPlayCallback_t *pEndOfPlayCallback );	// Set to NULL to disable (NULL by default).
 

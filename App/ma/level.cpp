@@ -2656,10 +2656,12 @@ void level_RestartAllStreams( void ) {
 
 // Plays the specified streaming file from the streaming SPEECH channel.
 // If the channel is already playing a track, that track is aborted.
-void level_PlayStreamingSpeech( cchar *pszName, f32 fMaxVol, u32 nLoopCount/*=1*/ ) {
+void level_PlayStreamingSpeech( cchar *pszName, f32 fMaxVol, u32 nLoopCount/*=1*/, BOOL bTransmission/*=FALSE*/ ) {
 	MA_AUDIO_TEMP( "[ma] TEMP streaming speech '%s' vol=%.2f loops=%u\n", pszName ? pszName : "(null)", fMaxVol, nLoopCount );
 	_StopStream( _STREAM_SPEECH );
-	level_StartStream( pszName, nLoopCount, fMaxVol, _STREAM_SPEECH, FALSE );
+	if( level_StartStream( pszName, nLoopCount, fMaxVol, _STREAM_SPEECH, FALSE ) != -1 && bTransmission ) {
+		_aStreamingAudioInfo[_STREAM_SPEECH].pAudioStream->SetTransmission();
+	}
 }
 
 // Stops the streaming SPEECH channel immediately.
