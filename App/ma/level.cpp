@@ -3054,7 +3054,8 @@ static void _MusicWork( void ) {
 
 		FMATH_CLAMPMIN( _LMData.fFadeToVolumeFadeTime, 0.0f );
 
-		if( _LMData.nMusicIndex != -1 ) {
+		// Near a shop the music is paused: its stream is gone, the index stays.
+		if( _LMData.nMusicIndex != -1 && _aStreamingAudioInfo[ _LMData.nMusicIndex ].pAudioStream ) {
 			_aStreamingAudioInfo[ _LMData.nMusicIndex ].pAudioStream->SetVolume( _LMData.fMusicVolume * _LMData.fCurrentFadeToVolume );
 		}
 	}
@@ -3070,7 +3071,8 @@ static void _MusicWork( void ) {
 					(unsigned)i, (int)eSt, _aStreamingAudioInfo[i].szFilename,
 					_aStreamingAudioInfo[i].fVolume );
 				if( eSt == FAUDIO_STREAM_STATE_STOPPED ) {
-					_aStreamingAudioInfo[i].pAudioStream->SetVolume( _aStreamingAudioInfo[i].fVolume );		
+					_aStreamingAudioInfo[i].pAudioStream->SetVolume( ( (s32)i == _LMData.nMusicIndex ) ?
+						( _LMData.fMusicVolume * _LMData.fCurrentFadeToVolume ) : _aStreamingAudioInfo[i].fVolume );
 					_aStreamingAudioInfo[i].pAudioStream->Play( _aStreamingAudioInfo[i].nNumLoops );
 					// Only stop waiting if Play actually left STOPPED (seek/DS failure leaves ERROR).
 					eSt = _aStreamingAudioInfo[i].pAudioStream->GetState();
