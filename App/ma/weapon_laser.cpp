@@ -223,13 +223,6 @@ const FGameData_TableEntry_t CWeaponLaser::m_aUserPropVocab[] = {
 	F32_DATATABLE_0,
 	F32_DATATABLE_10,
 
-	// fDistFromWeaponOrigToMuzzle:
-	FGAMEDATA_VAR_TYPE_FLOAT|
-	FGAMEDATA_FLAGS_FLOAT_X | FGAMEDATA_FLAGS_FLOAT_CLAMP_AND_GO,
-	sizeof( f32 ),
-	F32_DATATABLE_1,
-	F32_DATATABLE_100000,
-
 	// fMinTargetAssistDist:
 	FGAMEDATA_VAR_TYPE_FLOAT|
 	FGAMEDATA_FLAGS_FLOAT_X | FGAMEDATA_FLAGS_FLOAT_CLAMP_AND_GO,
@@ -251,7 +244,7 @@ const FGameData_TableEntry_t CWeaponLaser::m_aUserPropVocab[] = {
 	F32_DATATABLE_0,
 	F32_DATATABLE_0,
 
-	// pszMuzzleTex
+	// pszMuzzleBone
 	FGAMEDATA_VAR_TYPE_STRING|
 	FGAMEDATA_FLAGS_STRING_PTR_TO_MAIN_STR_TBL,
 	sizeof( char * ),
@@ -355,7 +348,7 @@ const FGameData_TableEntry_t CWeaponLaser::m_aUserPropVocab[] = {
 // Field indices are zero-based columns in w_laser.csv. Entry 9 is the normal
 // aim perturb (CSV field 10) and entry 19 is the burst aim perturb (field 20).
 static const u8 _aUserPropFieldMap[] = {
-	0, 7, 23, 8, 43, 56, 13, 44, 15, 26, 9, 10, 11, 12, 34, 46, 14,
+	0, 7, 23, 8, 43, 56, 13, 44, 15, 26, 9, 10, 11, 12, 46, 14,
 	2, 1, 20, 21, 59, 60, 61, 62, 65, 66, 67, 68, 70, 71,
 	48, 49, 50, 19, 32, 33, 34, 37, 38, 20, 21, 22,
 	47, 51, 52, 63, 64, 69, 72,
@@ -462,7 +455,6 @@ BOOL CWeaponLaser::InitSystem( void ) {
 	// textured card used fields that map to unrelated retail floats (400x50),
 	// which drew a screen-sized flash. Disable the card.
 	for( i=0; i<EUK_COUNT_LASER; ++i ) {
-		m_aUserProps[i].pszMuzzleTex = NULL;
 		m_aUserProps[i].fMuzzleWidth = 0.0f;
 		m_aUserProps[i].fMuzzleHeight = 0.0f;
 	}
@@ -690,6 +682,12 @@ BOOL CWeaponLaser::ClassHierarchyBuild( void ) {
 			pResourceData->m_pWorldMesh->m_pUser = this;
 			pResourceData->m_pWorldMesh->SetUserTypeBits( TypeBits() );
 			pResourceData->m_pWorldMesh->SetLineOfSightFlag(FALSE); //pgm added this so that weapons never block los tests
+		}
+
+		pResourceData->m_nMuzzleBoneIndex = pResourceData->m_pWorldMesh->FindBone( m_aUserProps[uMeshEUK].pszMuzzleBone );
+		if( pResourceData->m_nMuzzleBoneIndex < 0 ) {
+			DEVPRINTF( "CWeaponLaser::ClassHierarchyBuild(): Bone '%s' doesn't exist in object '%s'.\n", m_aUserProps[uMeshEUK].pszMuzzleBone, Name() );
+			goto _ExitWithError;
 		}
 
 		if(uMeshEUK == 2)
@@ -1319,7 +1317,9 @@ void CWeaponLaser::ClassHierarchySetUpgradeLevel( u32 nPreviousUpgradeLevel ) {
 void CWeaponLaser::ComputeMuzzlePoint_WS( CFVec3A *pMuzzlePoint_WS ) const {
 	FASSERT( IsCreated() );
 
-	pMuzzlePoint_WS->Mul( m_MtxToWorld.m_vFront, m_aUserProps[m_nUpgradeLevel].fDistFromWeaponOrigToMuzzle ).Add( m_MtxToWorld.m_vPos );
+	// The laser has no animation, so its bone palette is never filled.
+	const FMeshBone_t *pBone = &m_pResourceData->m_pWorldMesh->m_pMesh->pBoneArray[ m_pResourceData->m_nMuzzleBoneIndex ];
+	m_MtxToWorld.MulPoint( *pMuzzlePoint_WS, pBone->AtRestBoneToModelMtx.m_vPos );
 }
 
 
@@ -1660,13 +1660,12 @@ void CWeaponLaser::ClassHierarchyWork( void ) {
 					static u32 s_nTEMPSpawn = 0;
 					s_nTEMPSpawn++;
 					if( s_nTEMPSpawn <= 16 || ( s_nTEMPSpawn % 120 ) == 0 ) {
-						DEVPRINTF( "[ma] TEMP r18 laser spawn f=%u cnt=%u muzzle=(%g,%g,%g) target=(%g,%g,%g) dir=(%g,%g,%g) orig=(%g,%g,%g) dist=%g eye=(%g,%g,%g)\n",
+						DEVPRINTF( "[ma] TEMP r18 laser spawn f=%u cnt=%u muzzle=(%g,%g,%g) target=(%g,%g,%g) dir=(%g,%g,%g) orig=(%g,%g,%g) eye=(%g,%g,%g)\n",
 							(unsigned)FVid_nFrameCounter, s_nTEMPSpawn,
 							vecMuzzlePoint.x, vecMuzzlePoint.y, vecMuzzlePoint.z,
 							m_vTargetPos_WS.x, m_vTargetPos_WS.y, m_vTargetPos_WS.z,
 							vFireUnitDir.x, vFireUnitDir.y, vFireUnitDir.z,
 							m_MtxToWorld.m_vPos.x, m_MtxToWorld.m_vPos.y, m_MtxToWorld.m_vPos.z,
-							m_aUserProps[m_nUpgradeLevel].fDistFromWeaponOrigToMuzzle,
 							GetOwner() ? GetOwner()->GetApproxEyePoint()->x : 0.0f,
 							GetOwner() ? GetOwner()->GetApproxEyePoint()->y : 0.0f,
 							GetOwner() ? GetOwner()->GetApproxEyePoint()->z : 0.0f );

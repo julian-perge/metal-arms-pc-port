@@ -123,13 +123,12 @@ private:
 		f32 fTracerLength;					// The length of the tracer in the world.
 		f32 fTracerWidth;					// The width of the tracer in the world.
 
-		f32 fDistFromWeaponOrigToMuzzle;	// Distance from the weapon's origin to where the projectiles come out
 		f32 fMinTargetAssistDist;			// The minimum targeting assistance distance (closer than this gets clamped)
 		f32 fMaxTargetAssistDist;			// The maximum targeting assistance distance (farther will not get assisted) (0=no targeting assistance)
 
 		cchar *pszL12_TexName;				// Texture to use for the tracer.
 
-		cchar *pszMuzzleTex;				// Texture to use for the muzzle flash.
+		cchar *pszMuzzleBone;				// The shots come out of this bone
 		f32 fMuzzleWidth;					// Width of the muzzle flash.
 		f32 fMuzzleHeight;					// Height of the muzzle flash.
 
@@ -190,6 +189,7 @@ private:
 
 	typedef struct {
 		CFWorldMesh *m_pWorldMesh;						// This EUK's world mesh
+		s32 m_nMuzzleBoneIndex;
 	} _ResourceData_t;
 
 
