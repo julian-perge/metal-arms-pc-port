@@ -8,9 +8,10 @@
 usage: check_shaders.py
 
 The tables (CompiledPShader*.h) hold ps.1.1 tokens from the DirectX 8 assembler, which is not in
-the repo, so they are edited by hand. The source of a table is the .nvp (PC) or .psh (Xbox) file
-with the same name. This script assembles each source and compares the tokens, with operands and
-modifiers.
+the repo, so they are edited by hand. The source of a table is the .nvp file with the same name, or
+the .psh file of the Xbox version of the shader, fxb in place of fdx8. This script assembles both
+and compares the tokens, with operands and modifiers. No build compiles the fxb tables, so it leaves
+them out.
 """
 
 import re
@@ -28,28 +29,11 @@ REPO = Path(__file__).resolve().parent.parent
 DX = REPO / "Lib/Fang2/dx"
 
 ISSUE = "issue #121"
-XBOX = "equal to the Xbox source, the .nvp is different"
 CLAMP = "lacks clamps of its source, no visible change (review of PR 119)"
 UNUSED = "lacks clamps of its source, no code selects it (review of PR 119)"
-XBOX_ONLY = "no build compiles it, and ps.1.1 cannot clamp an operand as the .psh does"
 # Table: last day, checksum of the two token lists, reason. Remove lines, never add one.
 KNOWN = {
-    "fdx8Intensity": ("2027-06-30", 0x3A4F5163, XBOX),
-    "fdx8Molten1LayerEMBM": ("2027-06-30", 0x00BDA5B7, XBOX),
-    "fdx8Molten2LayerEMBM": ("2027-06-30", 0x12921306, XBOX),
-    "fdx8Molten2LayerEMBMGlow": ("2027-06-30", 0xAF09B003, XBOX),
-    "fdx8oBase_Add_rbENV": ("2027-06-30", 0xF647A6B8, XBOX),
-    "fdx8oBase_Add_rbENV_Detail": ("2027-06-30", 0x9F7867C4, XBOX),
     "fdx8oBase_Add_rbENV_Lit": ("2027-03-31", 0xBDB256CD, ISSUE),
-    "fdx8oBase_Lerp_pLayer_ADD_rbENV": ("2027-06-30", 0x6C91955D, XBOX),
-    "fdx8oBase_Lerp_pLayer_ADD_rbENV_Detail": ("2027-06-30", 0xD2169511, XBOX),
-    "fdx8oBase_Lerp_tLayer": ("2027-06-30", 0x8D07C9F0, XBOX),
-    "fdx8oBase_Lerp_tLayer_ADD_rbENV": ("2027-06-30", 0x50EC9987, XBOX),
-    "fdx8oBase_Lerp_tLayer_ADD_rbENV_Detail": ("2027-06-30", 0x9AC73A99, XBOX),
-    "fdx8oBase_Lerp_vLayer_ADD_rbENV": ("2027-06-30", 0x5CF545AD, XBOX),
-    "fdx8oBase_Lerp_vLayer_ADD_rbENV_Detail": ("2027-06-30", 0x5F86AADD, XBOX),
-    "fdx8PassThru_SAlpha": ("2027-06-30", 0xAB91901C, XBOX),
-    "fdx8PassThru_VAMul": ("2027-06-30", 0xC284E6A5, XBOX),
     "fdx8PerPixelDirectional1_Specular_Bump": ("2027-03-31", 0x369224B0, CLAMP),
     "fdx8PerPixelSpot1_Diffuse": ("2027-03-31", 0x309AA17F, CLAMP),
     "fdx8PerPixelSpot1_Diffuse_Bump": ("2027-03-31", 0xFE1AB44B, CLAMP),
@@ -59,19 +43,6 @@ KNOWN = {
     "fdx8PShadow2": ("2027-03-31", 0x487ECA6F, CLAMP),
     "fdx8PShadow3": ("2027-03-31", 0x8688DD91, UNUSED),
     "fdx8PShadow4": ("2027-03-31", 0x8D8FE66A, UNUSED),
-    "fxboBase_Add_rbENV_LIT": ("2027-06-30", 0xC6A32E28, XBOX_ONLY),
-    "fxboBase_Add_rbENV_LIT_LM": ("2027-06-30", 0xE0BB6834, XBOX_ONLY),
-    "fxbPerPixelDirectional1_Specular_Bump": ("2027-06-30", 0xC435820E, XBOX_ONLY),
-    "fxbPerPixelPoint1_Diffuse": ("2027-06-30", 0xC0D3563F, XBOX_ONLY),
-    "fxbPerPixelPoint1_Diffuse_Bump": ("2027-06-30", 0x8CB38638, XBOX_ONLY),
-    "fxbPerPixelPoint2_Diffuse": ("2027-06-30", 0x04E0A5B3, XBOX_ONLY),
-    "fxbPerPixelSpot1_Diffuse": ("2027-06-30", 0x4CEE7C42, XBOX_ONLY),
-    "fxbPerPixelSpot1_Diffuse_Bump": ("2027-06-30", 0x9B2FC543, XBOX_ONLY),
-    "fxbPerPixelSpot2_Diffuse": ("2027-06-30", 0x02D33941, XBOX_ONLY),
-    "fxbPShadow1": ("2027-06-30", 0x9288BDBA, XBOX_ONLY),
-    "fxbPShadow2": ("2027-06-30", 0x29C32AFA, XBOX_ONLY),
-    "fxbPShadow3": ("2027-06-30", 0xB4F77869, XBOX_ONLY),
-    "fxbPShadow4": ("2027-06-30", 0x145C5128, XBOX_ONLY),
 }
 
 OPS = {
@@ -200,14 +171,15 @@ def differences(
             )
 
 
-def check(table: Path, source: Path | None) -> list[str]:
+def check(table: Path, source: Path | None, xbox: Path | None) -> list[str]:
     """Return the FAIL lines of one table, and take its line out of KNOWN."""
     name = table.relative_to(REPO).as_posix()
     last_day, known, reason = KNOWN.pop(table.stem.removeprefix("CompiledPShader"), ("", None, ""))
     if not source:
-        return [f"{name}:1: no source, add the .nvp or .psh file with the same name"]
+        return [f"{name}:1: no source, add the .nvp file with the same name"]
     have, want = read_table(table), read_source(source)
-    if [i.tokens for i in have] == [i.tokens for i in want]:
+    wanted = [want, read_source(xbox)] if xbox else [want]
+    if any([i.tokens for i in have] == [i.tokens for i in code] for code in wanted):
         return [f"{name}:1: matches its source, remove its line from KNOWN"] if known else []
     if zlib.crc32(repr([[i.tokens for i in code] for code in (have, want)]).encode()) != known:
         note = [f"{name}:1: changed, KNOWN has another difference: {reason}"] if known else []
@@ -220,15 +192,16 @@ def check(table: Path, source: Path | None) -> list[str]:
 
 
 def main() -> None:
-    tables = sorted(DX.glob("CompiledPShader*.h"))
+    tables = sorted(DX.glob("CompiledPShaderfdx8*.h"))
     if not tables:
-        sys.exit(f"FAIL: no CompiledPShader*.h in {DX}")
+        sys.exit(f"FAIL: no CompiledPShaderfdx8*.h in {DX}")
     # Some names differ from the name of their table in upper and lower case.
     sources = {path.stem.lower(): path for path in DX.iterdir() if path.suffix in (".nvp", ".psh")}
     known = len(KNOWN)
     fails = []
     for table in tables:
-        fails += check(table, sources.get(table.stem.removeprefix("CompiledPShader").lower()))
+        name = table.stem.removeprefix("CompiledPShader").lower()
+        fails += check(table, sources.get(name), sources.get(name.replace("fdx8", "fxb", 1)))
     fails += [
         f"tools/check_shaders.py: no table {name}, remove its line from KNOWN" for name in KNOWN
     ]
