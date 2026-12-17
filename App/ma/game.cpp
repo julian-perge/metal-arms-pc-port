@@ -696,6 +696,18 @@ void game_ControlModeWork() {
 }
 
 
+// The mouse wheel belongs to the player on port 0. The weapon menu of a single player pauses the game, and the pause
+// menu of a multiplayer game does not.
+static BOOL _WheelSelectsWeapon( void ) {
+	for( s32 nPlayer = 0; nPlayer < (s32)CPlayer::m_nPlayerCount; nPlayer++ ) {
+		if( Player_aPlayer[nPlayer].m_nControllerIndex == 0 ) {
+			return ( _aeControlMode[nPlayer] == CONTROLMODE_WEAPONSELECT ) ||
+				( !FLoop_bGamePaused && ( _aeControlMode[nPlayer] != CONTROLMODE_MULTIPLAYER_OPTIONS ) );
+		}
+	}
+	return FALSE;
+}
+
 ControlMode_e game_GetControlMode() {
 	return _aeControlMode[CPlayer::m_nCurrent];
 }
@@ -825,7 +837,7 @@ BOOL game_Work( void ) {
 	PROTRACK_ENDBLOCK();//"MotionObjWork");
 
 	PROTRACK_BEGINBLOCK("GamePadSample");
-		gamepad_Sample();
+		gamepad_Sample( _WheelSelectsWeapon() );
 	PROTRACK_ENDBLOCK();// "GamePadSample"
 
 	if( Level_nLoadedIndex == -1 ) {

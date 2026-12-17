@@ -330,7 +330,8 @@ canvas centred on screen.
   (a wheel, a virtual joystick, an older pad) are read at the same time. An Xbox
   pad attached at start gets port 0, which also reads the keyboard. Without one,
   the first DirectInput controller gets port 0. Layout matches the retail Xbox pad
-  (stick move/look, triggers fire/aim, Black/White quick-select, etc.).
+  (sticks move/look, triggers fire/aim, RB or a click of the right stick for melee,
+  LB for the tether, B goes back in the menus).
   DirectInput pads number their buttons in different orders, so the game has a
   table of about 870 pads (PlayStation, Switch Pro and others, from the
   [SDL game controller database](https://github.com/mdqinc/SDL_GameControllerDB)).

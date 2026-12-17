@@ -400,9 +400,13 @@ void gamepad_UninitSystem( void ) {
 
 
 extern BOOL CBot_bUseOldBotCollision;
-void gamepad_Sample( void ) 
+void gamepad_Sample( BOOL bWheelSelectsWeapon/*=FALSE*/ ) 
 {
 	FASSERT( _bSystemInitialized );
+
+#if FANG_PLATFORM_WIN
+	FPadio_bWheelSelectsWeapon = bWheelSelectsWeapon;
+#endif
 
 	Gamepad_nPortOnlineMask = fpad_UpdateSamples();
 
