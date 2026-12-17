@@ -240,6 +240,8 @@ log lines of `MA_POS_TRACE`, `MA_GROUND_TRACE` and `MA_SOUND_PEAKS` to the
 frame rate, the slide and the jump height, and the sound peaks, for the
 `log-measure` command.
 
+On Windows, `MA_NO_XINPUT=1` makes DirectInput read an Xbox pad too.
+
 The Windows build reads the same switches except `MA_MUTE` and `MA_SOUND_OUT`,
 so a test run on Windows can drive the game and read its frames and its log in
 the same way. On Windows, `MA_SOUND_PEAKS` logs no line for the output mix.
@@ -253,6 +255,11 @@ Mac or in MSYS2 on the Windows PC. It builds two of them, with no optimization i
 `build/check-windows` and as `RelWithDebInfo`, the build type of a release, in
 `build/check-windows-release`. It fails when one of them does not compile and link.
 It does not run them.
+
+`tools/check_pads.py` runs in MSYS2 bash on the Windows PC, after
+`./build.sh pad_check pad_standin`. It needs no pad: a stand-in `dinput8.dll` sends
+the reports of an Xbox One, a DualShock 4, a DualSense, a Switch Pro, a DragonRise
+and three unknown pads, and each control has to arrive at the right game input.
 
 `tools/check_windows_title.sh` runs in MSYS2 bash on the Windows PC, after the
 build script. It starts `build/check-windows/ma_win.exe` in the `play` launch
@@ -323,6 +330,12 @@ canvas centred on screen.
   pad attached at start gets port 0, which also reads the keyboard. Without one,
   the first DirectInput controller gets port 0. Layout matches the retail Xbox pad
   (stick move/look, triggers fire/aim, Black/White quick-select, etc.).
+  DirectInput pads number their buttons in different orders, so the game has a
+  table of about 870 pads (PlayStation, Switch Pro and others, from the
+  [SDL game controller database](https://github.com/mdqinc/SDL_GameControllerDB)).
+  A pad that is not in the table gets the most common layout. If a button is
+  wrong, run `tools/pad_check.sh` (MSYS2, see [docs/building.md](docs/building.md)).
+  It opens a window that asks for each button. Report what it prints.
 - **Keyboard and mouse:** gameplay reads the same action layer, with mouse
   look built in - there is no separate keyboard/mouse consumer path.
 - **Skip a movie or a cutscene:** A or Start on the gamepad, or Space, Enter, P or
