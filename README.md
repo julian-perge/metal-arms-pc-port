@@ -437,8 +437,8 @@ with a human steering direction and playtesting/verifying every round's
 build before it shipped.
 
 The port treats the retail Xbox build (`default.xbe`) as the source of truth:
-gameplay fixes are verified against its code/data (addresses in the archive
-notes) before shipping, and port-side changes are tagged under
+gameplay fixes are verified against its code/data (`uv run tools/xbe.py -h`
+prints both for an address) before shipping, and port-side changes are tagged under
 `#if FANG_WINGC` (defined by this build) so the leak-provenance `#else` paths
 stay intact. The work so far, in the order it mattered:
 

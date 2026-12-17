@@ -145,8 +145,8 @@ static const NameType_t _collectableTypes[] = {
 	{ "Recruiter Grenade",	COLLECTABLE_WEAPON_RECRUITER },
 
 	// PC port: retail's collectable name table gained rows after this source
-	// was cut (the 72-row table decoded from default.xbe, file 0x348f28, has
-	// "EUK <weapon> [2|3]" at rows 19-41 and the scopes after them). Retail's
+	// was cut (the 72-row table at XBE 0x0034e488 has "EUK <weapon> [2|3]"
+	// and "EUK Scope [2]" as types 0x13 to 0x29). Retail's
 	// BarterItems.csv names every shop upgrade that way, and each level's
 	// barter stock table (ns2_barter1, wemcbrtr_01/02, weshbarter1, ...) uses
 	// the same spelling, so every barter row failed to classify and Slim and
