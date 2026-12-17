@@ -108,7 +108,7 @@ extern f32 Gamepad_fMouseSensitivity;	// [Mouse] Sensitivity in ma_win.ini: scal
 extern BOOL gamepad_InitSystem( void );
 extern void gamepad_UninitSystem( void );
 
-extern void gamepad_Sample( void );
+extern void gamepad_Sample( BOOL bWheelSelectsWeapon = FALSE );	// only the work of a level passes TRUE, because a notch is also a press of Back
 
 extern GamepadMap_e gamepad_SetMapping( u32 nPortIndex, GamepadMap_e nMap );
 extern GamepadMap_e gamepad_GetMapping( u32 nPortIndex );
