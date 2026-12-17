@@ -200,20 +200,12 @@ const FGameData_TableEntry_t CWeaponFlamer::m_aUserPropVocab[] = {
 
 	FGAMEDATA_VOCAB_MESH,			// pMeshEjectClip
 
-	// fSoundRadius:
-	FGAMEDATA_VAR_TYPE_FLOAT|
-	FGAMEDATA_FLAGS_FLOAT_X | FGAMEDATA_FLAGS_FLOAT_CLAMP_AND_GO,
-	sizeof( f32 ),
-	F32_DATATABLE_0,
-	F32_DATATABLE_10000000,
-
 	// PC port: retail's vocab flags for these six fields are 0x81000 =
 	// STRING_TO_SOUND_GROUP|NONE_TO_NULL. The names (TstFire/TstTail/
-	// TstClip/TstSlap/TstEject/TstMT - CSV fields 24,25,29,30,28,27 via
-	// _aUserPropFieldMap) exist only as sound groups in snd_wpn.csv, never
+	// TstClip/TstSlap/TstEject/TstMT) exist only as sound groups in snd_wpn.csv, never
 	// as raw bank SFX, so the fsndfx handles parsed here never resolved and
-	// every flamer sound was silent. Field 26 (TstBurn, retail-added) is
-	// unread by this source.
+	// every flamer sound was silent. TstBurn (retail-added) is unread by
+	// this source.
 	FGAMEDATA_VOCAB_SOUND_GROUP,	// pSoundGroupFire (TstFire)
 	FGAMEDATA_VOCAB_SOUND_GROUP,	// pSoundGroupFadeOut (TstTail)
 	FGAMEDATA_VOCAB_SOUND_GROUP,	// pSoundGroupAttachClip (TstClip)
@@ -226,9 +218,9 @@ const FGameData_TableEntry_t CWeaponFlamer::m_aUserPropVocab[] = {
 };
 
 
-static const u8 _aUserPropFieldMap[] = {
+static constexpr u8 _aUserPropFieldMap[] = {
 	0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
-	16, 7, 24, 25, 29, 30, 28, 27,
+	16, 24, 25, 29, 30, 28, 27,
 };
 
 const FGameDataMap_t CWeaponFlamer::m_aUserPropMapTable[] = {
@@ -263,6 +255,8 @@ BOOL CWeaponFlamer::InitSystem( void ) {
 	FResFrame_t ResFrame = fres_GetFrame();
 
 	fang_MemZero( m_aUserProps, sizeof(m_aUserProps) );
+
+	FGAMEDATA_CHECK_FIELD_MAP( _aUserPropFieldMap, m_aUserPropVocab );
 
 	// Read the user properties for all EUK levels of this weapon...
 	//

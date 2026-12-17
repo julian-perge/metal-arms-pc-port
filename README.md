@@ -217,7 +217,7 @@ first. The engine does not stop when the header is not exact: it logs
 
 | Mode | What it proved on an M2 Pro |
 |---|---|
-| `build` | `./build.sh` exits 0 and the result is a Mach-O 64-bit arm64 executable. |
+| `build` | `tools/check_shaders.py` passes, `./build.sh` exits 0 and the result is a Mach-O 64-bit arm64 executable. |
 | `title` | The game reaches the main menu and draws it with its 3D scene: about 3500 draw calls in the judged frame. |
 | `level` | A new game from the menus loads the first campaign level (`WEDMmines01`, "Seal the Mines") and draws it: about 1800 draw calls in the judged frame. |
 | `pad` | The left stick of an SDL virtual gamepad moved Glitch more than 35 feet in 3 s. With no input he did not move. |
@@ -240,9 +240,13 @@ log lines of `MA_POS_TRACE`, `MA_GROUND_TRACE` and `MA_SOUND_PEAKS` to the
 frame rate, the slide and the jump height, and the sound peaks, for the
 `log-measure` command.
 
-On Windows, `MA_NO_XINPUT=1` makes DirectInput read an Xbox pad too.
+On Windows, `MA_NO_XINPUT=1` makes DirectInput read an Xbox pad too, and with
+`MA_NO_FOCUS=1` the game window takes neither the keyboard nor the mouse from the
+program that you use, and what you type there does not reach the game.
+`tools/windows_drive.py` sets `MA_NO_FOCUS=1` and `MA_MUTE=1`. For a test that
+needs real keys, start it with `MA_NO_FOCUS=0`.
 
-The Windows build reads the same switches except `MA_MUTE` and `MA_SOUND_OUT`,
+The Windows build reads the same switches except `MA_SOUND_OUT`,
 so a test run on Windows can drive the game and read its frames and its log in
 the same way. On Windows, `MA_SOUND_PEAKS` logs no line for the output mix.
 Two differences on Windows: `MA_VIRTUAL_PAD` adds no gamepad device, because
@@ -255,6 +259,11 @@ Mac or in MSYS2 on the Windows PC. It builds two of them, with no optimization i
 `build/check-windows` and as `RelWithDebInfo`, the build type of a release, in
 `build/check-windows-release`. It fails when one of them does not compile and link.
 It does not run them.
+
+`tools/check_shaders.py` fails when a compiled pixel shader table
+(`Lib/Fang2/dx/CompiledPShader*.h`) does not match its `.nvp` or `.psh` source, and
+prints the numbers to use. `tools/check_windows_build.sh` and `tools/check_macos.sh build`
+run it first.
 
 `tools/check_pads.py` runs in MSYS2 bash on the Windows PC, after
 `./build.sh pad_check pad_standin`. It needs no pad: a stand-in `dinput8.dll` sends
@@ -428,8 +437,8 @@ with a human steering direction and playtesting/verifying every round's
 build before it shipped.
 
 The port treats the retail Xbox build (`default.xbe`) as the source of truth:
-gameplay fixes are verified against its code/data (addresses in the archive
-notes) before shipping, and port-side changes are tagged under
+gameplay fixes are verified against its code/data (`uv run tools/xbe.py -h`
+prints both for an address) before shipping, and port-side changes are tagged under
 `#if FANG_WINGC` (defined by this build) so the leak-provenance `#else` paths
 stay intact. The work so far, in the order it mattered:
 

@@ -175,7 +175,6 @@ extern cchar *level_GetSteamingAudioFilename( u32 nIndex, BOOL &rbTreatAsMusicSt
 extern int level_StartStream( cchar *pszFilename, u32 nNumLoops=1, f32 fVolume=1.0f, s32 nStreamIndex=-1, BOOL bTreatAsMusicStream=TRUE );
 extern void level_StopStream( cchar *pszFilename );
 extern void level_StopAllStreams( void ); 
-extern void level_SetCurStreamVolume( f32 fNewVolume );
 extern void level_RestartAllStreams( void );
 
 // everything played with the speech interface will be registered as a sound effect stream
@@ -184,7 +183,6 @@ extern void level_StopStreamingSpeech( void );
 extern BOOL level_IsStreamingSpeechPlaying( void );
 extern BOOL level_IsMusicPlaying( void );
 extern CFAudioStream *level_GetStreamingSpeechAudioStream( void );
-extern CFAudioStream *level_GetMusicAudioStream( void );
 
 // everything played with the music interface will be registered as a music stream
 extern BOOL			  level_PlayMusic( cchar *pszName, f32 fVolLevel, BOOL bFadeIn );

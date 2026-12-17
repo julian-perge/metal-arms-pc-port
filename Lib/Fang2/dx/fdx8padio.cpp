@@ -31,6 +31,7 @@
 #include "fclib.h"
 #include "fpadio.h"
 #include "fpadstick.h"
+#include "fpadvirtual.h"
 #include "fdx8padmap.h"
 
 
@@ -1007,32 +1008,24 @@ return DIENUM_CONTINUE;	// DIJOYSTATE2 has no place for it, and SDL does not cou
 #define _SCRIPT_HOLD_SAMPLES				4
 #define _SCRIPT_HOLD_MS						100
 
-typedef struct {
-	cchar *pszName;
-	FPadio_InputID_e eInput;
-} _VirtualButton_t;
-
-// The names are the ones of the macOS virtual pad. Each button sets the game input that
-// _XInputSample sets for the same button of an Xbox pad. The four d-pad names set no input
-// directly: _VirtualPadSample turns them into the two d-pad axes.
-static const _VirtualButton_t _aoVirtualButtons[] = {
-	{ "A",     FPADIO_INPUT_CROSS_BOTTOM },
-	{ "B",     FPADIO_INPUT_CROSS_RIGHT },
-	{ "X",     FPADIO_INPUT_CROSS_LEFT },
-	{ "Y",     FPADIO_INPUT_CROSS_TOP },
-	{ "START", FPADIO_INPUT_START },
-	{ "BACK",  FPADIO_INPUT_XB_DBUTTON_BACK },
-	{ "LB",    FPADIO_INPUT_XB_ABUTTON_WHITE },
-	{ "RB",    FPADIO_INPUT_XB_ABUTTON_BLACK },
-	{ "LS",    FPADIO_INPUT_XB_DBUTTON_STICK_LEFT },
-	{ "RS",    FPADIO_INPUT_XB_DBUTTON_STICK_RIGHT },
-	{ "UP",    FPADIO_INPUT_NONE },
-	{ "DOWN",  FPADIO_INPUT_NONE },
-	{ "LEFT",  FPADIO_INPUT_NONE },
-	{ "RIGHT", FPADIO_INPUT_NONE },
+// In the order of _apszFPadVirtualButtons. Each button sets the game input that _XInputSample sets
+// for the same button of an Xbox pad. _VirtualPadSample turns the d-pad, the last four, into two axes.
+#define _VIRTUAL_DPAD_UP		10
+#define _VIRTUAL_DPAD_DOWN		11
+#define _VIRTUAL_DPAD_LEFT		12
+#define _VIRTUAL_DPAD_RIGHT		13
+static const FPadio_InputID_e _aeVirtualInputs[ _VIRTUAL_DPAD_UP ] = {
+	FPADIO_INPUT_CROSS_BOTTOM,
+	FPADIO_INPUT_CROSS_RIGHT,
+	FPADIO_INPUT_CROSS_LEFT,
+	FPADIO_INPUT_CROSS_TOP,
+	FPADIO_INPUT_START,
+	FPADIO_INPUT_XB_DBUTTON_BACK,
+	FPADIO_INPUT_XB_ABUTTON_WHITE,
+	FPADIO_INPUT_XB_ABUTTON_BLACK,
+	FPADIO_INPUT_XB_DBUTTON_STICK_LEFT,
+	FPADIO_INPUT_XB_DBUTTON_STICK_RIGHT,
 };
-
-#define _VIRTUAL_BUTTON_COUNT	( sizeof( _aoVirtualButtons ) / sizeof( _aoVirtualButtons[ 0 ] ) )
 
 static cchar *_pszScriptPath;
 static s32 _nScriptSeq;
@@ -1041,29 +1034,8 @@ static u32 _uScriptHoldSamples;
 static DWORD _uScriptHoldUntilMs;
 
 static cchar *_pszVirtualPath;
-static s32 _nVirtualSeq;
-static BOOL _bVirtualReportPending;
-static f32 _afVirtualSticks[ 4 ];
+static FPadVirtual_t _oVirtualPad;
 static FPadStick_t _oVirtualRightStick;
-static u32 _uVirtualButtons;
-static char _szVirtualButtons[ 128 ];
-static f32 _fVirtualMouseDX;
-
-static BOOL _ReadLine( cchar *pszPath, char *pszLine, u32 uSize )
-{
-	FILE *pFile = fopen( pszPath, "r" );
-	BOOL bRead;
-
-	if( !pFile )
-	{
-		return FALSE;
-	}
-
-	bRead = ( NULL != fgets( pszLine, (int)uSize, pFile ) );
-	fclose( pFile );
-
-	return bRead;
-}
 
 // Reads "<seq> <token>" and presses the token (START or A) one time for each new seq.
 static void _ScriptPadWork( FPadio_Sample_t *poSample )
@@ -1076,7 +1048,7 @@ static void _ScriptPadWork( FPadio_Sample_t *poSample )
 		return;
 	}
 
-	if( _ReadLine( _pszScriptPath, szLine, sizeof( szLine ) ) &&
+	if( fpadvirtual_ReadLine( _pszScriptPath, szLine, sizeof( szLine ) ) &&
 		( 2 == sscanf( szLine, "%d %15s", &nSeq, szToken ) ) &&
 		( nSeq != _nScriptSeq ) )
 	{
@@ -1118,88 +1090,9 @@ static void _ScriptPadWork( FPadio_Sample_t *poSample )
 	poSample->bValid = TRUE;
 }
 
-// Reads "seq=<n> lx=<f> ly=<f> buttons=<list>" and keeps the state of each new seq. The stick
-// values have the sign of an SDL axis, as on macOS, so a negative ly is the stick pushed up.
-// The keys rx and ry are also read, and the list holds button names with commas between them.
-static void _VirtualPadRead( void )
+static f32 _VirtualButton( u32 uButton )
 {
-	char szLine[ 256 ], szButtons[ sizeof( _szVirtualButtons ) ];
-	char *pszField, *pszName;
-	f32 afSticks[ 4 ] = { 0.0f, 0.0f, 0.0f, 0.0f };
-	f32 fMouseDX = 0.0f;
-	int nSeq = 0;
-	BOOL bHaveSeq = FALSE;
-	u32 uButtons = 0, uIndex;
-
-	if( !_ReadLine( _pszVirtualPath, szLine, sizeof( szLine ) ) )
-	{
-		return;
-	}
-
-	szButtons[ 0 ] = 0;
-
-	for( pszField = strtok( szLine, " \t\r\n" ); pszField; pszField = strtok( NULL, " \t\r\n" ) )
-	{
-		if( !strncmp( pszField, "seq=", 4 ) ) {
-			bHaveSeq = ( 1 == sscanf( pszField + 4, "%d", &nSeq ) );
-		} else if( !strncmp( pszField, "lx=", 3 ) ) {
-			afSticks[ 0 ] = (f32)atof( pszField + 3 );
-		} else if( !strncmp( pszField, "ly=", 3 ) ) {
-			afSticks[ 1 ] = (f32)atof( pszField + 3 );
-		} else if( !strncmp( pszField, "rx=", 3 ) ) {
-			afSticks[ 2 ] = (f32)atof( pszField + 3 );
-		} else if( !strncmp( pszField, "ry=", 3 ) ) {
-			afSticks[ 3 ] = (f32)atof( pszField + 3 );
-		} else if( !strncmp( pszField, "mx=", 3 ) ) {
-			fMouseDX = (f32)atof( pszField + 3 );
-		} else if( !strncmp( pszField, "buttons=", 8 ) ) {
-			strncpy( szButtons, pszField + 8, sizeof( szButtons ) - 1 );
-			szButtons[ sizeof( szButtons ) - 1 ] = 0;
-		}
-	}
-
-	if( !bHaveSeq || ( nSeq == _nVirtualSeq ) )
-	{
-		return;
-	}
-
-	strcpy( _szVirtualButtons, szButtons );
-	for( pszName = strtok( szButtons, ",+|" ); pszName; pszName = strtok( NULL, ",+|" ) )
-	{
-		for( uIndex = 0; uIndex < _VIRTUAL_BUTTON_COUNT; ++uIndex )
-		{
-			if( !strcmp( pszName, _aoVirtualButtons[ uIndex ].pszName ) )
-			{
-				uButtons |= ( 1u << uIndex );
-			}
-		}
-	}
-
-	for( uIndex = 0; uIndex < 4; ++uIndex )
-	{
-		_afVirtualSticks[ uIndex ] = afSticks[ uIndex ];
-		FMATH_CLAMP( _afVirtualSticks[ uIndex ], -1.0f, 1.0f );
-	}
-
-	_uVirtualButtons       = uButtons;
-	_fVirtualMouseDX       = fMouseDX;
-	_nVirtualSeq           = nSeq;
-	_bVirtualReportPending = TRUE;
-}
-
-static f32 _VirtualButton( cchar *pszName )
-{
-	u32 uIndex;
-
-	for( uIndex = 0; uIndex < _VIRTUAL_BUTTON_COUNT; ++uIndex )
-	{
-		if( !strcmp( pszName, _aoVirtualButtons[ uIndex ].pszName ) )
-		{
-			return ( _uVirtualButtons & ( 1u << uIndex ) ) ? 1.0f : 0.0f;
-		}
-	}
-
-	return 0.0f;
+	return ( _oVirtualPad.uButtons & ( 1u << uButton ) ) ? 1.0f : 0.0f;
 }
 
 // The virtual pad takes the place of the pad of port 0, and the keyboard is merged over it as
@@ -1211,44 +1104,41 @@ static void _VirtualPadSample( FPadio_Sample_t *poSample, FPadio_Sample_t *poScr
 	f32 *paf = poSample->afInputValues;
 	f32 fX, fY;
 	u32 uIndex;
-
-	_VirtualPadRead();
+	const BOOL bNewState = fpadvirtual_Read( _pszVirtualPath, &_oVirtualPad );
 
 	fang_MemZero( paf, sizeof( poSample->afInputValues ) );
 
-	fX = _afVirtualSticks[ 0 ];
-	fY = -_afVirtualSticks[ 1 ];
+	fX = _oVirtualPad.afSticks[ 0 ];
+	fY = -_oVirtualPad.afSticks[ 1 ];
 	_ApplyDeadzone( fX );
 	_ApplyDeadzone( fY );
 	_RenormalizeStick( fX, fY );
 	paf[ FPADIO_INPUT_STICK_LEFT_X - 1 ] = fX;
 	paf[ FPADIO_INPUT_STICK_LEFT_Y - 1 ] = fY;
 
-	fX = _afVirtualSticks[ 2 ];
-	fY = -_afVirtualSticks[ 3 ];
+	fX = _oVirtualPad.afSticks[ 2 ];
+	fY = -_oVirtualPad.afSticks[ 3 ];
 	fpadstick_Apply( &_oVirtualRightStick, fX, fY );
 	paf[ FPADIO_INPUT_STICK_RIGHT_X - 1 ] = fX;
 	paf[ FPADIO_INPUT_STICK_RIGHT_Y - 1 ] = fY;
 
-	paf[ FPADIO_INPUT_DPAD_X - 1 ] = _VirtualButton( "RIGHT" ) - _VirtualButton( "LEFT" );
-	paf[ FPADIO_INPUT_DPAD_Y - 1 ] = _VirtualButton( "UP" ) - _VirtualButton( "DOWN" );
+	paf[ FPADIO_INPUT_DPAD_X - 1 ] = _VirtualButton( _VIRTUAL_DPAD_RIGHT ) - _VirtualButton( _VIRTUAL_DPAD_LEFT );
+	paf[ FPADIO_INPUT_DPAD_Y - 1 ] = _VirtualButton( _VIRTUAL_DPAD_UP ) - _VirtualButton( _VIRTUAL_DPAD_DOWN );
 
-	for( uIndex = 0; uIndex < _VIRTUAL_BUTTON_COUNT; ++uIndex )
+	paf[ FPADIO_INPUT_TRIGGER_LEFT - 1 ] = _oVirtualPad.afTriggers[ 0 ];
+	paf[ FPADIO_INPUT_TRIGGER_RIGHT - 1 ] = _oVirtualPad.afTriggers[ 1 ];
+
+	for( uIndex = 0; uIndex < _VIRTUAL_DPAD_UP; ++uIndex )
 	{
-		if( FPADIO_INPUT_NONE != _aoVirtualButtons[ uIndex ].eInput )
-		{
-			paf[ _aoVirtualButtons[ uIndex ].eInput - 1 ] = ( _uVirtualButtons & ( 1u << uIndex ) ) ? 1.0f : 0.0f;
-		}
+		paf[ _aeVirtualInputs[ uIndex ] - 1 ] = _VirtualButton( uIndex );
 	}
 
 	poSample->bValid = TRUE;
 	_MergeKeyboardInto( poSample, poScratch );
 
-	if( _bVirtualReportPending )
+	if( bNewState )
 	{
-		_bVirtualReportPending = FALSE;
-		DEVPRINTF( "[ma] input: virtual pad seq=%d lx=%.3f ly=%.3f rx=%.3f ry=%.3f mx=%.1f buttons=%s\n", _nVirtualSeq,
-			_afVirtualSticks[ 0 ], _afVirtualSticks[ 1 ], _afVirtualSticks[ 2 ], _afVirtualSticks[ 3 ], _fVirtualMouseDX, _szVirtualButtons );
+		fpadvirtual_Log( &_oVirtualPad );
 	}
 }
 
@@ -1256,7 +1146,7 @@ static void _VirtualPadSample( FPadio_Sample_t *poSample, FPadio_Sample_t *poScr
 
 f32 fpadio_GetVirtualMouseDX( void )
 {
-	return _fVirtualMouseDX;
+	return _oVirtualPad.fMouseDX;
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -1377,12 +1267,8 @@ FPadio_Error_e fpadio_Install( const FPadio_Init_t *poInit /* = NULL */ )
 	}
 
 	_pszVirtualPath        = getenv( "MA_VIRTUAL_PAD" );
-	_fVirtualMouseDX       = 0.0f;
-	_nVirtualSeq           = -1;
-	_bVirtualReportPending = FALSE;
-	_uVirtualButtons       = 0;
-	_szVirtualButtons[ 0 ] = 0;
-	fang_MemZero( _afVirtualSticks, sizeof( _afVirtualSticks ) );
+	fang_MemZero( &_oVirtualPad, sizeof( _oVirtualPad ) );
+	_oVirtualPad.nSeq      = -1;
 	fpadstick_Reset( &_oVirtualRightStick );
 	if( _pszVirtualPath && !*_pszVirtualPath )
 	{

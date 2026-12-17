@@ -11,6 +11,9 @@ level  Walks through the menus into the first campaign level with the menu walk 
        tools/macos_drive.py, and checks the log, the draw count and one captured frame.
 ratio  Prints differing_ratio for two frames, with the crop box and threshold of this driver.
        Use it to measure CROP_BOX, DIFF_THRESHOLD and MAX_DIFFERING_RATIO.
+
+The game runs with MA_NO_FOCUS=1 and MA_MUTE=1, so it takes neither the keyboard nor the sound from
+the user. For a test that needs real keys, set MA_NO_FOCUS=0 in the environment of this driver.
 """
 
 import argparse
@@ -53,6 +56,7 @@ CRASH_RE = re.compile(
     r"|gameloop_Start returned 0|FANG ASSERT|Switching to Directory Mode",
     re.MULTILINE | re.IGNORECASE,
 )
+FOCUS_RE = re.compile(r"^\[ma\] video: focus gained(?!.* foreground=0)", re.MULTILINE)
 SCRUBBED = (
     "MA_PAD_SCRIPT",
     "MA_VIRTUAL_PAD",
@@ -245,6 +249,7 @@ class DesktopTask:
 
     def __init__(self, binary: Path, stage: Path, env: dict[str, str], limit: int) -> None:
         self.stage = stage
+        self.may_take_focus = env["MA_NO_FOCUS"] != "1"
         self.name = f"ma-title-check-{os.getpid()}-{int(time.time())}"
         self.pid: int | None = None
         self.exit: dict[str, Any] | None = None
@@ -286,8 +291,12 @@ class DesktopTask:
         )
 
     def start(self) -> None:
+        action = f'cmd.exe /c "{self.script}"'
+        if not self.may_take_focus:
+            # The console window of the script would take the keyboard for the whole run.
+            action = f"conhost.exe --headless {action}"
         created = self.schtasks(
-            "/Create", "/TR", f'"{self.script}"', "/IT", "/SC", "ONCE", "/ST", "00:00", "/F"
+            "/Create", "/TR", action, "/IT", "/SC", "ONCE", "/ST", "00:00", "/F"
         )
         if created.returncode != 0:
             raise SystemExit(f"FAIL: schtasks /Create failed: {created.stdout} {created.stderr}")
@@ -378,6 +387,8 @@ class Game:
         self.log = self.stage / "game.log"
         self.log.write_text("")
         full = {k: v for k, v in os.environ.items() if k not in SCRUBBED}
+        full.setdefault("MA_NO_FOCUS", "1")
+        full.setdefault("MA_MUTE", "1")
         full.update(
             MA_LOG=str(self.log),
             MA_CAPTURE_DIR=str(self.stage / "cap"),
@@ -547,13 +558,22 @@ def run_level(game: Game, pad: macos_drive.ScriptPad, png: Path) -> int:
 
 
 def scan_log(game: Game, evidence: Path, name: str = LOG_FILE) -> int:
-    """Saves the log of the stopped game and scans the saved log for a crash line."""
+    """Saves the log of the stopped game and scans it for a crash and for the keyboard focus."""
     saved = game.log
     if evidence.exists():
         saved = evidence / name
         shutil.copy2(game.log, saved)
-    if found := CRASH_RE.search(saved.read_text(errors="replace")):
+    text = saved.read_text(errors="replace")
+    if found := CRASH_RE.search(text):
         say(f"FAIL: the final log holds '{found.group(0)}'")
+        return 1
+    if not game.proc.may_take_focus and (found := FOCUS_RE.search(text)):
+        line = text.count("\n", 0, found.start()) + 1
+        say(
+            f"FAIL: {saved}:{line}: the test game got the keyboard focus, so the keys of the user "
+            "go to it. Create its window with nWindowExStyle in _CreateWindow of "
+            "Lib/Fang2/dx/fdx8vid.cpp, and call no SetForegroundWindow when _bNoFocus is set"
+        )
         return 1
     return 0
 

@@ -18,6 +18,7 @@
 #include "fclib.h"
 #include "fpadio.h"
 #include "fpadstick.h"
+#include "fpadvirtual.h"
 
 
 
@@ -49,11 +50,6 @@ typedef struct {
 
 	FPadio_DeviceInfo_t oInfo;
 } _Device_t;
-
-typedef struct {
-	cchar *pszName;
-	SDL_GamepadButton eButton;
-} _VirtualButton_t;
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
@@ -92,32 +88,26 @@ static Uint64 _uScriptHoldUntilMs;
 // Check hook MA_VIRTUAL_PAD.
 static cchar *_pszVirtualPath;
 static SDL_JoystickID _nVirtualID;
-static s32 _nVirtualSeq;
+static FPadVirtual_t _oVirtualPad;
 static BOOL _bVirtualReportPending;
-static Sint16 _anVirtualAxes[ 4 ];
-static u32 _uVirtualButtons;
-static f32 _afVirtualSticks[ 4 ];
-static char _szVirtualButtons[ 128 ];
-static f32 _fVirtualMouseDX;
 
-static const _VirtualButton_t _aoVirtualButtons[] = {
-	{ "A",     SDL_GAMEPAD_BUTTON_SOUTH },
-	{ "B",     SDL_GAMEPAD_BUTTON_EAST },
-	{ "X",     SDL_GAMEPAD_BUTTON_WEST },
-	{ "Y",     SDL_GAMEPAD_BUTTON_NORTH },
-	{ "START", SDL_GAMEPAD_BUTTON_START },
-	{ "BACK",  SDL_GAMEPAD_BUTTON_BACK },
-	{ "LB",    SDL_GAMEPAD_BUTTON_LEFT_SHOULDER },
-	{ "RB",    SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER },
-	{ "LS",    SDL_GAMEPAD_BUTTON_LEFT_STICK },
-	{ "RS",    SDL_GAMEPAD_BUTTON_RIGHT_STICK },
-	{ "UP",    SDL_GAMEPAD_BUTTON_DPAD_UP },
-	{ "DOWN",  SDL_GAMEPAD_BUTTON_DPAD_DOWN },
-	{ "LEFT",  SDL_GAMEPAD_BUTTON_DPAD_LEFT },
-	{ "RIGHT", SDL_GAMEPAD_BUTTON_DPAD_RIGHT },
+// In the order of _apszFPadVirtualButtons.
+static const SDL_GamepadButton _aeVirtualButtons[ FPADVIRTUAL_BUTTON_COUNT ] = {
+	SDL_GAMEPAD_BUTTON_SOUTH,
+	SDL_GAMEPAD_BUTTON_EAST,
+	SDL_GAMEPAD_BUTTON_WEST,
+	SDL_GAMEPAD_BUTTON_NORTH,
+	SDL_GAMEPAD_BUTTON_START,
+	SDL_GAMEPAD_BUTTON_BACK,
+	SDL_GAMEPAD_BUTTON_LEFT_SHOULDER,
+	SDL_GAMEPAD_BUTTON_RIGHT_SHOULDER,
+	SDL_GAMEPAD_BUTTON_LEFT_STICK,
+	SDL_GAMEPAD_BUTTON_RIGHT_STICK,
+	SDL_GAMEPAD_BUTTON_DPAD_UP,
+	SDL_GAMEPAD_BUTTON_DPAD_DOWN,
+	SDL_GAMEPAD_BUTTON_DPAD_LEFT,
+	SDL_GAMEPAD_BUTTON_DPAD_RIGHT,
 };
-
-#define _VIRTUAL_BUTTON_COUNT	( sizeof( _aoVirtualButtons ) / sizeof( _aoVirtualButtons[ 0 ] ) )
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
@@ -504,22 +494,6 @@ static void _GamepadSample( u32 uSlot, FPadio_Sample_t *poSample )
 // The driver replaces each file with a rename, so one read gives one whole state. A file
 // that is missing or that does not parse changes nothing.
 //
-static BOOL _ReadLine( cchar *pszPath, char *pszLine, u32 uSize )
-{
-	FILE *pFile = fopen( pszPath, "r" );
-	BOOL bRead;
-
-	if( !pFile )
-	{
-		return FALSE;
-	}
-
-	bRead = ( NULL != fgets( pszLine, (int)uSize, pFile ) );
-	fclose( pFile );
-
-	return bRead;
-}
-
 static void _ScriptPadWork( FPadio_Sample_t *poSample )
 {
 	char szLine[ 64 ], szToken[ 16 ];
@@ -530,7 +504,7 @@ static void _ScriptPadWork( FPadio_Sample_t *poSample )
 		return;
 	}
 
-	if( _ReadLine( _pszScriptPath, szLine, sizeof( szLine ) ) &&
+	if( fpadvirtual_ReadLine( _pszScriptPath, szLine, sizeof( szLine ) ) &&
 		( 2 == sscanf( szLine, "%d %15s", &nSeq, szToken ) ) &&
 		( nSeq != _nScriptSeq ) )
 	{
@@ -609,90 +583,40 @@ static _Device_t *_VirtualPadDevice( void )
 
 static Sint16 _VirtualAxis( f32 fUnit )
 {
-	FMATH_CLAMP( fUnit, -1.0f, 1.0f );
 	return (Sint16)( fUnit * 32767.0f );
 }
 
-// Reads "seq=<n> lx=<f> ly=<f> buttons=<list>" and gives a new seq to SDL. The stick values
-// are SDL axis values in units of the full range, so a negative ly is the stick pushed up.
-// The keys rx and ry are also read, and the list holds button names with commas between them.
+// Gives a new state of the file to SDL.
 static void _VirtualPadApply( void )
 {
 	_Device_t *poDevice = _VirtualPadDevice();
 	SDL_Joystick *poJoystick;
-	char szLine[ 256 ], szButtons[ sizeof( _szVirtualButtons ) ];
-	char *pszField, *pszName;
-	f32 afSticks[ 4 ] = { 0.0f, 0.0f, 0.0f, 0.0f };
-	f32 fMouseDX = 0.0f;
-	int nSeq = 0;
-	BOOL bHaveSeq = FALSE;
-	u32 uButtons = 0, uIndex;
+	u32 uIndex;
 
-	if( !poDevice || !_ReadLine( _pszVirtualPath, szLine, sizeof( szLine ) ) )
+	if( !poDevice || !fpadvirtual_Read( _pszVirtualPath, &_oVirtualPad ) )
 	{
 		return;
-	}
-
-	szButtons[ 0 ] = 0;
-
-	for( pszField = strtok( szLine, " \t\r\n" ); pszField; pszField = strtok( NULL, " \t\r\n" ) )
-	{
-		if( !strncmp( pszField, "seq=", 4 ) ) {
-			bHaveSeq = ( 1 == sscanf( pszField + 4, "%d", &nSeq ) );
-		} else if( !strncmp( pszField, "lx=", 3 ) ) {
-			afSticks[ 0 ] = (f32)atof( pszField + 3 );
-		} else if( !strncmp( pszField, "ly=", 3 ) ) {
-			afSticks[ 1 ] = (f32)atof( pszField + 3 );
-		} else if( !strncmp( pszField, "rx=", 3 ) ) {
-			afSticks[ 2 ] = (f32)atof( pszField + 3 );
-		} else if( !strncmp( pszField, "ry=", 3 ) ) {
-			afSticks[ 3 ] = (f32)atof( pszField + 3 );
-		} else if( !strncmp( pszField, "mx=", 3 ) ) {
-			fMouseDX = (f32)atof( pszField + 3 );
-		} else if( !strncmp( pszField, "buttons=", 8 ) ) {
-			strncpy( szButtons, pszField + 8, sizeof( szButtons ) - 1 );
-			szButtons[ sizeof( szButtons ) - 1 ] = 0;
-		}
-	}
-
-	if( !bHaveSeq || ( nSeq == _nVirtualSeq ) )
-	{
-		return;
-	}
-
-	strcpy( _szVirtualButtons, szButtons );
-	for( pszName = strtok( szButtons, ",+|" ); pszName; pszName = strtok( NULL, ",+|" ) )
-	{
-		for( uIndex = 0; uIndex < _VIRTUAL_BUTTON_COUNT; ++uIndex )
-		{
-			if( !strcmp( pszName, _aoVirtualButtons[ uIndex ].pszName ) )
-			{
-				uButtons |= ( 1 << uIndex );
-			}
-		}
 	}
 
 	poJoystick = SDL_GetGamepadJoystick( poDevice->poGamepad );
 
 	for( uIndex = 0; uIndex < 4; ++uIndex )
 	{
-		_afVirtualSticks[ uIndex ] = afSticks[ uIndex ];
-		_anVirtualAxes[ uIndex ]   = _VirtualAxis( afSticks[ uIndex ] );
-		SDL_SetJoystickVirtualAxis( poJoystick, SDL_GAMEPAD_AXIS_LEFTX + uIndex, _anVirtualAxes[ uIndex ] );
+		SDL_SetJoystickVirtualAxis( poJoystick, SDL_GAMEPAD_AXIS_LEFTX + uIndex, _VirtualAxis( _oVirtualPad.afSticks[ uIndex ] ) );
 	}
 
 	// The lowest axis value is the released position of a trigger of an SDL gamepad.
-	SDL_SetJoystickVirtualAxis( poJoystick, SDL_GAMEPAD_AXIS_LEFT_TRIGGER,  SDL_JOYSTICK_AXIS_MIN );
-	SDL_SetJoystickVirtualAxis( poJoystick, SDL_GAMEPAD_AXIS_RIGHT_TRIGGER, SDL_JOYSTICK_AXIS_MIN );
-
-	for( uIndex = 0; uIndex < _VIRTUAL_BUTTON_COUNT; ++uIndex )
+	for( uIndex = 0; uIndex < 2; ++uIndex )
 	{
-		SDL_SetJoystickVirtualButton( poJoystick, _aoVirtualButtons[ uIndex ].eButton, 0 != ( uButtons & ( 1 << uIndex ) ) );
+		SDL_SetJoystickVirtualAxis( poJoystick, SDL_GAMEPAD_AXIS_LEFT_TRIGGER + uIndex,
+			(Sint16)( SDL_JOYSTICK_AXIS_MIN + (s32)( _oVirtualPad.afTriggers[ uIndex ] * 65535.0f ) ) );
 	}
 
-	_uVirtualButtons       = uButtons;
-	_fVirtualMouseDX       = fMouseDX;
-	_nVirtualSeq           = nSeq;
+	for( uIndex = 0; uIndex < FPADVIRTUAL_BUTTON_COUNT; ++uIndex )
+	{
+		SDL_SetJoystickVirtualButton( poJoystick, _aeVirtualButtons[ uIndex ], 0 != ( _oVirtualPad.uButtons & ( 1u << uIndex ) ) );
+	}
+
 	_bVirtualReportPending = TRUE;
 }
 
@@ -711,31 +635,39 @@ static void _VirtualPadReport( void )
 
 	for( uIndex = 0; uIndex < 4; ++uIndex )
 	{
-		if( SDL_GetGamepadAxis( poDevice->poGamepad, (SDL_GamepadAxis)( SDL_GAMEPAD_AXIS_LEFTX + uIndex ) ) != _anVirtualAxes[ uIndex ] )
+		if( SDL_GetGamepadAxis( poDevice->poGamepad, (SDL_GamepadAxis)( SDL_GAMEPAD_AXIS_LEFTX + uIndex ) ) != _VirtualAxis( _oVirtualPad.afSticks[ uIndex ] ) )
 		{
 			return;
 		}
 	}
 
-	for( uIndex = 0; uIndex < _VIRTUAL_BUTTON_COUNT; ++uIndex )
+	// SDL maps the whole axis of a trigger to 0 to 32767, and the rounding can differ by one.
+	for( uIndex = 0; uIndex < 2; ++uIndex )
 	{
-		if( SDL_GetGamepadButton( poDevice->poGamepad, _aoVirtualButtons[ uIndex ].eButton ) != ( 0 != ( _uVirtualButtons & ( 1 << uIndex ) ) ) )
+		if( abs( SDL_GetGamepadAxis( poDevice->poGamepad, (SDL_GamepadAxis)( SDL_GAMEPAD_AXIS_LEFT_TRIGGER + uIndex ) ) -
+				 _VirtualAxis( _oVirtualPad.afTriggers[ uIndex ] ) ) > 1 )
+		{
+			return;
+		}
+	}
+
+	for( uIndex = 0; uIndex < FPADVIRTUAL_BUTTON_COUNT; ++uIndex )
+	{
+		if( SDL_GetGamepadButton( poDevice->poGamepad, _aeVirtualButtons[ uIndex ] ) != ( 0 != ( _oVirtualPad.uButtons & ( 1u << uIndex ) ) ) )
 		{
 			return;
 		}
 	}
 
 	_bVirtualReportPending = FALSE;
-
-	DEVPRINTF( "[ma] input: virtual pad seq=%d lx=%.3f ly=%.3f rx=%.3f ry=%.3f mx=%.1f buttons=%s\n", _nVirtualSeq,
-		_afVirtualSticks[ 0 ], _afVirtualSticks[ 1 ], _afVirtualSticks[ 2 ], _afVirtualSticks[ 3 ], _fVirtualMouseDX, _szVirtualButtons );
+	fpadvirtual_Log( &_oVirtualPad );
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 
 f32 fpadio_GetVirtualMouseDX( void )
 {
-	return _fVirtualMouseDX;
+	return _oVirtualPad.fMouseDX;
 }
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
@@ -826,9 +758,9 @@ FPadio_Error_e fpadio_Install( const FPadio_Init_t *poInit /* = NULL */ )
 	}
 
 	_pszVirtualPath        = getenv( "MA_VIRTUAL_PAD" );
-	_fVirtualMouseDX       = 0.0f;
 	_nVirtualID            = 0;
-	_nVirtualSeq           = -1;
+	fang_MemZero( &_oVirtualPad, sizeof( _oVirtualPad ) );
+	_oVirtualPad.nSeq      = -1;
 	_bVirtualReportPending = FALSE;
 	if( _pszVirtualPath && !*_pszVirtualPath )
 	{

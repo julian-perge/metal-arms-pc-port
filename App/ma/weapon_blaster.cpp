@@ -359,7 +359,7 @@ const FGameData_TableEntry_t CWeaponBlaster::m_aUserPropVocab[] = {
 };
 
 
-static const u8 _aUserPropFieldMap[] = {
+static constexpr u8 _aUserPropFieldMap[] = {
 	0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15,
 	16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31,
 	32, 33, 34, 35, 36, 37, 40, 41, 42, 43, 44,
@@ -403,6 +403,8 @@ BOOL CWeaponBlaster::InitSystem( void )
 	FResFrame_t ResFrame = fres_GetFrame();
 
 	fang_MemZero( m_aUserProps, sizeof(m_aUserProps) );
+
+	FGAMEDATA_CHECK_FIELD_MAP( _aUserPropFieldMap, m_aUserPropVocab );
 
 	// Read the user properties for all EUK levels of this weapon...
 	if( !fgamedata_ReadFileUsingMap( m_aUserPropMapTable, _USER_PROP_FILENAME, _aUserPropFieldMap ) )

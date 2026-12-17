@@ -1533,9 +1533,8 @@ void CBotScout::_UpdateBeam( void )
 {
 	if( m_uScoutFlags & SCOUT_FLAG_DRAW_BEAM )
 	{
-		// XBE: the transmission-beam path owns pSoundGroupSiren
-		// (m_BotInfo_Scout + 0x38) and keeps one emitter alive while the beam
-		// is active.
+		// Not as in the retail build, where the beam plays only its own sound (XBE 0x000a952e).
+		// There the siren starts with a flag that only XBE 0x000a5cf0 sets, and 0x000a7cf0 plays it.
 		_StartSiren();
 		m_uScoutFlags &= ~SCOUT_FLAG_DRAW_BEAM;
 

@@ -2275,7 +2275,7 @@ BOOL CDoorEntity::BotCheckCallback(CFWorldTracker *pTracker, FVisVolume_t *pVolu
 		}
 
 		//R115: retail only requires a path for LIFTS. Plain doors count any
-		//live bot, idle or not (XBE CDoorEntity::BotCheckCallback 0x150ff:
+		//live bot, idle or not (XBE 0x000150ff, in the callback 0x00015050:
 		//the IsFollowingPath test is inside `userType == USERTYPE_LIFT`).
 		//The older source applied it to every door, so idle NPCs stopped
 		//holding arena gates open (WEBCcolis03).
