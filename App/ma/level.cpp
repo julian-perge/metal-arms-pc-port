@@ -3025,7 +3025,7 @@ static void _MusicWork( void ) {
 		FMATH_CLAMPMIN( _LMData.fFadeToVolumeFadeTime, 0.0f );
 
 		if( _LMData.nMusicIndex != -1 ) {
-			_aStreamingAudioInfo[ _LMData.nMusicIndex ].pAudioStream->SetVolume( _LMData.fCurrentFadeToVolume );
+			_aStreamingAudioInfo[ _LMData.nMusicIndex ].pAudioStream->SetVolume( _LMData.fMusicVolume * _LMData.fCurrentFadeToVolume );
 		}
 	}
 
