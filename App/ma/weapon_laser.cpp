@@ -53,6 +53,10 @@
 
 static const u32 _uFizzleThreshhold = 25;
 
+// The Xbox build waits 0.75 s and charges for 3 s. That is too long next to a grenade, which is thrown at once, so
+// both take a third here: a full charge comes 1.25 s after the pull.
+#define _CHARGE_TIME_SCALE			( 1.0f / 3.0f )
+
 // TracerDef_t::nUser tagging for the laser. The low nibble remains the
 // ricochet counter used by the R156 callback; high bits identify a charged
 // burst and its retail damage tier.
@@ -301,7 +305,7 @@ const FGameData_TableEntry_t CWeaponLaser::m_aUserPropVocab[] = {
 	sizeof( f32 ), F32_DATATABLE_0, F32_DATATABLE_1,
 
 	// L2 charge/burst timings, energy and burst tracer shape (retail
-	// columns 33-35, 37, 39, 20-22). These are per-EUK values.
+	// columns 32-34, 37, 38, 20-22). These are per-EUK values.
 	FGAMEDATA_VAR_TYPE_FLOAT|
 	FGAMEDATA_FLAGS_FLOAT_X | FGAMEDATA_FLAGS_FLOAT_CLAMP_AND_GO,
 	sizeof( f32 ), F32_DATATABLE_0, F32_DATATABLE_1000,	// fRetailBurstCooldown
@@ -353,7 +357,7 @@ const FGameData_TableEntry_t CWeaponLaser::m_aUserPropVocab[] = {
 static const u8 _aUserPropFieldMap[] = {
 	0, 7, 23, 8, 43, 56, 13, 44, 15, 26, 9, 10, 11, 12, 34, 46, 14,
 	2, 1, 20, 21, 59, 60, 61, 62, 65, 66, 67, 68, 70, 71,
-	48, 49, 50, 19, 33, 34, 35, 37, 39, 20, 21, 22,
+	48, 49, 50, 19, 32, 33, 34, 37, 38, 20, 21, 22,
 	47, 51, 52, 63, 64, 69, 72,
 };
 
@@ -802,10 +806,9 @@ void CWeaponLaser::_ClearDataMembers( void ) {
 	m_bFireThisFrame = FALSE;
 	m_bRechargeThisFrame = FALSE;
 	m_bFiredLastFrame = FALSE;
-	m_bCharging = FALSE;
+	m_eTriggerState = _TRIGGER_STATE_RELEASED;
 	m_bBurstThisFrame = FALSE;
 	m_nBurstDamageTier = 0;
-	m_bChargeSoundStarted = FALSE;
 	m_bChargeReadySoundPlayed = FALSE;
 	m_fChargeDelayTimer = 0.0f;
 	m_fChargeUnit = 0.0f;
@@ -814,7 +817,6 @@ void CWeaponLaser::_ClearDataMembers( void ) {
 	m_pChargeLight = NULL;
 	m_vChargeMuzzle_WS.Zero();
 	m_nChargeStartAmmo = 0;
-	m_nChargeCost = 0;
 	m_hTracerGroup = TRACER_NULLGROUPHANDLE;
 	m_pvecBuddyFirePos_WS = NULL;
 
@@ -839,6 +841,17 @@ void CWeaponLaser::_StopChargeEffects( void ) {
 		m_pChargeLight = NULL;
 	}
 	m_bChargeReadySoundPlayed = FALSE;
+}
+
+
+void CWeaponLaser::_AbortCharge( void ) {
+	if( m_nChargeStartAmmo ) {
+		SetClipAmmo( m_nChargeStartAmmo );
+		m_nChargeStartAmmo = 0;
+	}
+	_StopChargeEffects();
+	m_eTriggerState = _TRIGGER_STATE_RELEASED;
+	m_fChargeUnit = 0.0f;
 }
 
 
@@ -1251,14 +1264,7 @@ void CWeaponLaser::ClassHierarchyDrawEnable( BOOL bDrawingHasBeenEnabled ) {
 				FMATH_SETBITMASK( m_aResourceData[i].m_pWorldMesh->m_nFlags, FMESHINST_FLAG_DONT_DRAW );
 			}
 
-			if( m_nChargeStartAmmo ) {
-				SetClipAmmo( m_nChargeStartAmmo );
-				m_nChargeStartAmmo = 0;
-			}
-			_StopChargeEffects();
-			m_bCharging = FALSE;
-			m_fChargeUnit = 0.0f;
-			m_fChargeDelayTimer = 0.0f;
+			_AbortCharge();
 		}
 	}
 }
@@ -1304,16 +1310,8 @@ void CWeaponLaser::ClassHierarchySetUpgradeLevel( u32 nPreviousUpgradeLevel ) {
 	tracer_SetNewTexture( m_hTracerGroup, &m_aTracerTexInst[m_nUpgradeLevel] );
 
 	// Do not carry a half-completed L2 charge across an upgrade swap.
-	if( m_nChargeStartAmmo ) {
-		SetClipAmmo( m_nChargeStartAmmo );
-		m_nChargeStartAmmo = 0;
-	}
-	_StopChargeEffects();
-	m_bCharging = FALSE;
+	_AbortCharge();
 	m_bBurstThisFrame = FALSE;
-	m_bChargeSoundStarted = FALSE;
-	m_fChargeUnit = 0.0f;
-	m_fChargeDelayTimer = 0.0f;
 }
 
 
@@ -1406,103 +1404,61 @@ u32 CWeaponLaser::_TriggerWorkNormal( f32 fUnitTriggerVal1, const CFVec3A *pvTar
 }
 
 
-// XBE 0x00142d10: state 0 enters state 1 (rapid fire) only when the trigger
-// value is exactly 1.0. A partial pull enters state 3, then the state-4 charge.
-// Releasing the partial pull fires the burst.
+// XBE 0x00142d10. Retail compares the trigger with exactly 0 and 1. A worn pad trigger can rest above 0
+// (30 of 255 is the threshold that XInput suggests) and can stop short of 1.
 u32 CWeaponLaser::_TriggerWorkCharged( f32 fUnitTriggerVal1, const CFVec3A *pvTargetPos_WS, const CFVec3A *pBuddyFirePos_WS ) {
-	const f32 fDt = FLoop_fPreviousLoopSecs;
-	const BOOL bTriggerDown = ( fUnitTriggerVal1 >= 0.25f );
+	const BOOL bTriggerDown = ( fUnitTriggerVal1 > ( 30.0f / 255.0f ) );
 	const BOOL bFullPull = ( fUnitTriggerVal1 >= 0.99f );
-	const BOOL bPartialPull = bTriggerDown && !bFullPull;
 
 	m_bFireThisFrame = FALSE;
 
-	if( m_bCharging ) {
-		if( !bTriggerDown ) {
-			// Released: a completed charge becomes the burst.
-			BOOL bFireBurst = ( m_fChargeUnit > 0.0f );
-			m_nBurstDamageTier = ( m_fChargeUnit >= 0.95f ) ? 2 : ( ( m_fChargeUnit >= 0.5f ) ? 1 : 0 );
-			m_bCharging = FALSE;
-			m_fChargeUnit = 0.0f;
-			m_fChargeDelayTimer = 0.0f;
-			m_bChargeSoundStarted = FALSE;
+	if( IsCharging() ) {
+		m_bRechargeThisFrame = FALSE;
 
-			if( bFireBurst ) {
-				m_bFireThisFrame = TRUE;
-				m_bBurstThisFrame = TRUE;
-				m_bRechargeThisFrame = FALSE;
-				m_vTargetPos_WS.Set( *pvTargetPos_WS );
-				if( m_pOwnerBot && m_pOwnerBot->m_nPossessionPlayerIndex >= 0 ) {
-					m_pOwnerBot->FocusHumanTargetPoint_WS( &m_vTargetPos_WS, this );
-				}
-				m_pvecBuddyFirePos_WS = pBuddyFirePos_WS;
-				return(1);
-			}
-
-			if( m_nChargeStartAmmo ) {
-				SetClipAmmo( m_nChargeStartAmmo );
-				m_nChargeStartAmmo = 0;
-			}
-			m_bRechargeThisFrame = TRUE;
+		if( bTriggerDown ) {
+			m_fChargeUnit += FLoop_fPreviousLoopSecs / ( _CHARGE_TIME_SCALE * m_aUserProps[m_nUpgradeLevel].fRetailChargeTime );
+			FMATH_CLAMPMAX( m_fChargeUnit, 1.0f );
+			_UpdateChargeAmmo();
 			return(0);
 		}
 
-		if( bFullPull ) {
-			// A full pull aborts the charge and uses the rapid-fire path.
-			if( m_nChargeStartAmmo ) {
-				SetClipAmmo( m_nChargeStartAmmo );
-				m_nChargeStartAmmo = 0;
-			}
-			m_bCharging = FALSE;
-			m_fChargeUnit = 0.0f;
-			m_fChargeDelayTimer = 0.0f;
-			m_bChargeSoundStarted = FALSE;
-		} else {
-			m_bRechargeThisFrame = FALSE;
-			if( m_fChargeDelayTimer > 0.0f ) {
-				m_fChargeDelayTimer -= fDt;
-				if( m_fChargeDelayTimer < 0.0f ) {
-					m_fChargeDelayTimer = 0.0f;
-				}
-			} else {
-				f32 fChargeTime = m_aUserProps[m_nUpgradeLevel].fRetailChargeTime;
-				if( fChargeTime <= 0.0f ) {
-					fChargeTime = 2.0f;
-				}
-				m_fChargeUnit += fDt / fChargeTime;
-				FMATH_CLAMPMAX( m_fChargeUnit, 1.0f );
-				_UpdateChargeAmmo();
-			}
-			return(0);
+		m_nBurstDamageTier = ( m_fChargeUnit >= 0.95f ) ? 2 : ( ( m_fChargeUnit >= 0.5f ) ? 1 : 0 );
+		m_eTriggerState = _TRIGGER_STATE_RELEASED;
+		m_fChargeUnit = 0.0f;
+		m_bFireThisFrame = TRUE;
+		m_bBurstThisFrame = TRUE;
+		m_vTargetPos_WS.Set( *pvTargetPos_WS );
+		if( m_pOwnerBot && m_pOwnerBot->m_nPossessionPlayerIndex >= 0 ) {
+			m_pOwnerBot->FocusHumanTargetPoint_WS( &m_vTargetPos_WS, this );
 		}
+		m_pvecBuddyFirePos_WS = pBuddyFirePos_WS;
+		return(1);
 	}
 
-	if( bPartialPull && (CurrentState() == STATE_DEPLOYED) &&
-		(m_fSecondsCountdownTimer <= 0.0f) ) {
+	if( !bTriggerDown ) {
+		m_eTriggerState = _TRIGGER_STATE_RELEASED;
+	} else if( bFullPull ) {
+		m_eTriggerState = _TRIGGER_STATE_RAPID_FIRE;
+	} else if( m_eTriggerState == _TRIGGER_STATE_RAPID_FIRE ) {
+		m_eTriggerState = _TRIGGER_STATE_EASED_OFF;
+	} else if( m_eTriggerState == _TRIGGER_STATE_RELEASED ) {
+		m_eTriggerState = _TRIGGER_STATE_CHARGE_DELAY;
+		m_fChargeDelayTimer = _CHARGE_TIME_SCALE * m_aUserProps[m_nUpgradeLevel].fRetailChargeDelay;
+	}
+
+	if( m_eTriggerState == _TRIGGER_STATE_CHARGE_DELAY ) {
 		const u16 nHalf = ( m_pInfo && m_pInfo->nClipAmmoMax != INFINITE_AMMO )
 			? (u16)( m_pInfo->nClipAmmoMax / 2 ) : 0;
 
 		// The charge cannot begin until the lower-half reserve is full.
-		if( GetClipAmmo() < nHalf ) {
-			m_bRechargeThisFrame = TRUE;
-			return(0);
+		m_fChargeDelayTimer -= FLoop_fPreviousLoopSecs;
+		if( ( m_fChargeDelayTimer <= 0.0f ) && ( CurrentState() == STATE_DEPLOYED ) && ( GetClipAmmo() >= nHalf ) ) {
+			m_eTriggerState = _TRIGGER_STATE_CHARGING;
+			m_nChargeStartAmmo = nHalf;
 		}
-
-		m_bRechargeThisFrame = FALSE;
-		m_bCharging = TRUE;
-		m_bChargeSoundStarted = FALSE;
-		m_bChargeReadySoundPlayed = FALSE;
-		m_fChargeUnit = 0.0f;
-		m_fChargeDelayTimer = 0.0f;
-
-		m_nChargeStartAmmo = nHalf;
-		m_nChargeCost = 0;
-		SetClipAmmo( nHalf );
-		_UpdateChargeAmmo();
-		return(0);
 	}
 
-	return _TriggerWorkNormal( fUnitTriggerVal1, pvTargetPos_WS, pBuddyFirePos_WS );
+	return _TriggerWorkNormal( bFullPull ? fUnitTriggerVal1 : 0.0f, pvTargetPos_WS, pBuddyFirePos_WS );
 }
 
 
@@ -1543,7 +1499,7 @@ void CWeaponLaser::ClassHierarchyWork( void ) {
 
 	// At rest the laser meter is the lower half reserve. Clamp any item/pickup
 	// restore that put a full clip back into it; charging owns the upper half.
-	if( !m_bCharging && !m_bFireThisFrame && m_pInfo &&
+	if( !IsCharging() && !m_bFireThisFrame && m_pInfo &&
 		( m_pInfo->nClipAmmoMax != INFINITE_AMMO ) ) {
 		u16 nHalf = (u16)( m_pInfo->nClipAmmoMax / 2 );
 		if( nHalf > 0 && GetClipAmmo() > nHalf ) {
@@ -1555,7 +1511,7 @@ void CWeaponLaser::ClassHierarchyWork( void ) {
 	// 'LaserCharge' loop, 'Laser07' particle, the omni light and the
 	// 'LaserBrstBeep' ready cue. The particle/light follow the muzzle while
 	// the weapon is charging.
-	if( m_bCharging ) {
+	if( IsCharging() ) {
 		ComputeMuzzlePoint_WS( &m_vChargeMuzzle_WS );
 		const _UserProps_t *pChargeProps = &m_aUserProps[m_nUpgradeLevel];
 		// Retail drives the surge particle from the normalized surge value;
@@ -1566,7 +1522,6 @@ void CWeaponLaser::ClassHierarchyWork( void ) {
 		if( !m_pChargeSoundEmitter && pChargeProps->pSoundGroupCharge ) {
 			m_pChargeSoundEmitter = AllocAndPlaySound( pChargeProps->pSoundGroupCharge,
 				1.0f, 1.0f, -1.0f, &m_vChargeMuzzle_WS );
-			m_bChargeSoundStarted = TRUE;
 		}
 		if( m_pChargeSoundEmitter ) {
 			m_pChargeSoundEmitter->SetFrequencyFactor( 1.0f + m_fChargeUnit );
@@ -1591,7 +1546,6 @@ void CWeaponLaser::ClassHierarchyWork( void ) {
 		}
 	} else {
 		_StopChargeEffects();
-		m_bChargeSoundStarted = FALSE;
 	}
 
 	if(m_bFireThisFrame)
@@ -1845,11 +1799,6 @@ void CWeaponLaser::ClassHierarchyWork( void ) {
 			u16 nAfterAmmo = m_pInfo->nClipAmmoMax / 2;
 			SetClipAmmo( nAfterAmmo );
 			m_nChargeStartAmmo = 0;
-			m_nChargeCost = 0;
-			m_bCharging = FALSE;
-			m_fChargeUnit = 0.0f;
-			m_fChargeDelayTimer = 0.0f;
-			m_bChargeSoundStarted = FALSE;
 			m_bBurstThisFrame = FALSE;
 		}
 		else
@@ -1976,16 +1925,8 @@ void CWeaponLaser::ClassHierarchyResetToState( void ) {
 	m_L3_fDrainCntDn = 0.0f;
 	m_fRechargeCntDn = 0.0f;
 	m_bFiredLastFrame = FALSE;
-	if( m_nChargeStartAmmo ) {
-		SetClipAmmo( m_nChargeStartAmmo );
-		m_nChargeStartAmmo = 0;
-	}
-	_StopChargeEffects();
-	m_bCharging = FALSE;
+	_AbortCharge();
 	m_bBurstThisFrame = FALSE;
-	m_bChargeSoundStarted = FALSE;
-	m_fChargeDelayTimer = 0.0f;
-	m_fChargeUnit = 0.0f;
 }
 
 
