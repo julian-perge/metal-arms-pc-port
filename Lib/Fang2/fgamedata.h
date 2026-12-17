@@ -486,6 +486,28 @@ extern FGameDataTableHandle_t fgamedata_GetNextTable( FGameDataWalker_t &rWalker
 extern BOOL fgamedata_ReadFileUsingMap( const FGameDataMap_t *pMapTable, cchar *pszFileName, const u8 *pu8FieldMap=NULL );
 
 
+constexpr bool fgamedata_MapHasColumn( const u8 *pu8FieldMap, u32 nCount, u8 nColumn ) {
+	return nCount && ( ( pu8FieldMap[0] == nColumn ) || fgamedata_MapHasColumn( pu8FieldMap + 1, nCount - 1, nColumn ) );
+}
+
+constexpr bool fgamedata_MapHasColumnTwice( const u8 *pu8FieldMap, u32 nCount ) {
+	return nCount && ( fgamedata_MapHasColumn( pu8FieldMap + 1, nCount - 1, pu8FieldMap[0] ) || fgamedata_MapHasColumnTwice( pu8FieldMap + 1, nCount - 1 ) );
+}
+
+#define _FGAMEDATA_STRING_2( x ) #x
+#define _FGAMEDATA_STRING( x ) _FGAMEDATA_STRING_2( x )
+
+// A field map gives the CSV column of each vocabulary entry. Put this check next to the call that takes the map,
+// and make the map constexpr.
+#define FGAMEDATA_CHECK_FIELD_MAP( au8FieldMap, aVocab ) \
+	static_assert( sizeof( au8FieldMap ) == ( sizeof( aVocab ) / sizeof( aVocab[0] ) - 1 ), \
+		"FAIL " __FILE__ ":" _FGAMEDATA_STRING( __LINE__ ) ": " #au8FieldMap " and the vocabulary have different lengths, " \
+		"give each vocabulary entry one column" ); \
+	static_assert( !fgamedata_MapHasColumnTwice( au8FieldMap, sizeof( au8FieldMap ) ), \
+		"FAIL " __FILE__ ":" _FGAMEDATA_STRING( __LINE__ ) ": one column of " #au8FieldMap " feeds two fields, " \
+		"give each field its own column of the vocabulary in default.xbe" )
+
+
 
 #endif
 

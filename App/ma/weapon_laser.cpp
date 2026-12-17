@@ -109,17 +109,6 @@ TracerDef_t CWeaponLaser::m_aoTracerDef[EUK_COUNT_LASER];
 TracerDef_t CWeaponLaser::m_aoBurstTracerDef[EUK_COUNT_LASER];
 CFTexInst CWeaponLaser::m_aTracerTexInst[EUK_COUNT_LASER];
 
-// Retail tracer colour: w_laser.csv fields 3..6 (RGBA), per upgrade level.
-// The leak hardcoded white, which is why the laser tracer rendered grey.
-// Defaults are the retail values; InitSystem refreshes them from the CSV.
-static f32 _aRetailTracerColor[CWeapon::EUK_COUNT_LASER][4] = {
-	{ 0.25f, 1.00f, 0.25f, 1.0f },	// LaserL1  (green)
-	{ 1.00f, 0.75f, 0.25f, 1.0f },	// LaserL2  (orange)
-	{ 1.00f, 0.25f, 0.25f, 1.0f },	// LaserL3  (red)
-	{ 0.25f, 0.25f, 1.00f, 1.0f },	// LaserMil (blue)
-	{ 0.25f, 0.25f, 1.00f, 1.0f },	// LaserMil_Possessed
-};
-
 
 // This table describes to fgamedata how our user property table is to be interpreted:
 const FGameData_TableEntry_t CWeaponLaser::m_aUserPropVocab[] = {
@@ -159,13 +148,6 @@ const FGameData_TableEntry_t CWeaponLaser::m_aUserPropVocab[] = {
 	F32_DATATABLE_0,
 	F32_DATATABLE_100000,
 
-	// fRocketsInPoolCount:
-	FGAMEDATA_VAR_TYPE_FLOAT|
-	FGAMEDATA_FLAGS_FLOAT_X | FGAMEDATA_FLAGS_FLOAT_CLAMP_AND_GO,
-	sizeof( f32 ),
-	F32_DATATABLE_1,
-	F32_DATATABLE_1000,
-
 	// fMaxLiveRange:
 	FGAMEDATA_VAR_TYPE_FLOAT|
 	FGAMEDATA_FLAGS_FLOAT_X | FGAMEDATA_FLAGS_FLOAT_CLAMP_AND_GO,
@@ -179,13 +161,6 @@ const FGameData_TableEntry_t CWeaponLaser::m_aUserPropVocab[] = {
 	sizeof( f32 ),
 	F32_DATATABLE_0,
 	F32_DATATABLE_1,
-
-	// fRocketCullDist:
-	FGAMEDATA_VAR_TYPE_FLOAT|
-	FGAMEDATA_FLAGS_FLOAT_X | FGAMEDATA_FLAGS_FLOAT_CLAMP_AND_GO,
-	sizeof( f32 ),
-	F32_DATATABLE_0,
-	F32_DATATABLE_100000,
 
 	// fRechargeRate:
 	// fOORechargeRate:
@@ -223,6 +198,12 @@ const FGameData_TableEntry_t CWeaponLaser::m_aUserPropVocab[] = {
 	F32_DATATABLE_0,
 	F32_DATATABLE_10,
 
+	// afTracerColor[4]:
+	FGAMEDATA_VAR_TYPE_FLOAT | FGAMEDATA_FLAGS_FLOAT_X, sizeof( f32 ), F32_DATATABLE_0, F32_DATATABLE_0,
+	FGAMEDATA_VAR_TYPE_FLOAT | FGAMEDATA_FLAGS_FLOAT_X, sizeof( f32 ), F32_DATATABLE_0, F32_DATATABLE_0,
+	FGAMEDATA_VAR_TYPE_FLOAT | FGAMEDATA_FLAGS_FLOAT_X, sizeof( f32 ), F32_DATATABLE_0, F32_DATATABLE_0,
+	FGAMEDATA_VAR_TYPE_FLOAT | FGAMEDATA_FLAGS_FLOAT_X, sizeof( f32 ), F32_DATATABLE_0, F32_DATATABLE_0,
+
 	// fMinTargetAssistDist:
 	FGAMEDATA_VAR_TYPE_FLOAT|
 	FGAMEDATA_FLAGS_FLOAT_X | FGAMEDATA_FLAGS_FLOAT_CLAMP_AND_GO,
@@ -251,20 +232,6 @@ const FGameData_TableEntry_t CWeaponLaser::m_aUserPropVocab[] = {
 	F32_DATATABLE_0,
 	F32_DATATABLE_0,
 
-	// fMuzzleWidth
-	FGAMEDATA_VAR_TYPE_FLOAT|
-	FGAMEDATA_FLAGS_FLOAT_X | FGAMEDATA_FLAGS_FLOAT_CLAMP_AND_GO,
-	sizeof( f32 ),
-	F32_DATATABLE_0,
-	F32_DATATABLE_100000,
-
-	// fMuzzleHeight
-	FGAMEDATA_VAR_TYPE_FLOAT|
-	FGAMEDATA_FLAGS_FLOAT_X | FGAMEDATA_FLAGS_FLOAT_CLAMP_AND_GO,
-	sizeof( f32 ),
-	F32_DATATABLE_0,
-	F32_DATATABLE_100000,
-
 	// pszDamageProfile:
 	FGAMEDATA_VAR_TYPE_STRING|
 	FGAMEDATA_FLAGS_STRING_PTR_TO_MAIN_STR_TBL,
@@ -277,7 +244,7 @@ const FGameData_TableEntry_t CWeaponLaser::m_aUserPropVocab[] = {
 	FGAMEDATA_VOCAB_DAMAGE,		// charged tier 2
 
 	// PC port: retail's vocab flags for this field are 0x81000 =
-	// STRING_TO_SOUND_GROUP|NONE_TO_NULL - w_laser.csv field 65 holds the
+	// STRING_TO_SOUND_GROUP|NONE_TO_NULL - the field holds the
 	// sound-group name 'LaserFire' (defined in snd_wpn.csv over SFX
 	// 'Fire Laser EUK1'), which never resolves as a raw bank SFX.
 	FGAMEDATA_VOCAB_SOUND_GROUP,	// pSoundGroupFire ('LaserFire')
@@ -297,8 +264,7 @@ const FGameData_TableEntry_t CWeaponLaser::m_aUserPropVocab[] = {
 	FGAMEDATA_FLAGS_FLOAT_X | FGAMEDATA_FLAGS_FLOAT_CLAMP_AND_GO,
 	sizeof( f32 ), F32_DATATABLE_0, F32_DATATABLE_1,
 
-	// L2 charge/burst timings, energy and burst tracer shape (retail
-	// columns 32-34, 37, 38, 20-22). These are per-EUK values.
+	// L2 charge/burst timings and burst tracer shape. These are per-EUK values.
 	FGAMEDATA_VAR_TYPE_FLOAT|
 	FGAMEDATA_FLAGS_FLOAT_X | FGAMEDATA_FLAGS_FLOAT_CLAMP_AND_GO,
 	sizeof( f32 ), F32_DATATABLE_0, F32_DATATABLE_1000,	// fRetailBurstCooldown
@@ -310,14 +276,6 @@ const FGameData_TableEntry_t CWeaponLaser::m_aUserPropVocab[] = {
 	FGAMEDATA_VAR_TYPE_FLOAT|
 	FGAMEDATA_FLAGS_FLOAT_X | FGAMEDATA_FLAGS_FLOAT_CLAMP_AND_GO,
 	sizeof( f32 ), F32_DATATABLE_Pt001, F32_DATATABLE_1000,	// fRetailChargeTime
-
-	FGAMEDATA_VAR_TYPE_FLOAT|
-	FGAMEDATA_FLAGS_FLOAT_X | FGAMEDATA_FLAGS_FLOAT_CLAMP_AND_GO,
-	sizeof( f32 ), F32_DATATABLE_0, F32_DATATABLE_1,	// fRetailReadyEnergy
-
-	FGAMEDATA_VAR_TYPE_FLOAT|
-	FGAMEDATA_FLAGS_FLOAT_X | FGAMEDATA_FLAGS_FLOAT_CLAMP_AND_GO,
-	sizeof( f32 ), F32_DATATABLE_0, F32_DATATABLE_1,	// fRetailEnergyAfterBurst
 
 	FGAMEDATA_VAR_TYPE_FLOAT|
 	FGAMEDATA_FLAGS_FLOAT_X | FGAMEDATA_FLAGS_FLOAT_CLAMP_AND_GO,
@@ -345,13 +303,107 @@ const FGameData_TableEntry_t CWeaponLaser::m_aUserPropVocab[] = {
 };
 
 
-// Field indices are zero-based columns in w_laser.csv. Entry 9 is the normal
-// aim perturb (CSV field 10) and entry 19 is the burst aim perturb (field 20).
-static const u8 _aUserPropFieldMap[] = {
-	0, 7, 23, 8, 43, 56, 13, 44, 15, 26, 9, 10, 11, 12, 46, 14,
-	2, 1, 20, 21, 59, 60, 61, 62, 65, 66, 67, 68, 70, 71,
-	48, 49, 50, 19, 32, 33, 34, 37, 38, 20, 21, 22,
-	47, 51, 52, 63, 64, 69, 72,
+// The columns of w_laser.csv that the port reads, named after their use in the Xbox code. The retail vocabulary is at
+// 0x00353f18 in default.xbe.
+enum {
+	_COLUMN_MESH = 0,
+	_COLUMN_MUZZLE_BONE = 1,
+	_COLUMN_TRACER_TEXTURE = 2,
+	_COLUMN_TRACER_RED = 3,
+	_COLUMN_TRACER_GREEN = 4,
+	_COLUMN_TRACER_BLUE = 5,
+	_COLUMN_TRACER_ALPHA = 6,
+	_COLUMN_CLIP_AMMO_MAX = 7,
+	_COLUMN_ROUNDS_PER_SEC = 8,
+	_COLUMN_AIM_PERTURB = 9,
+	_COLUMN_TRACER_SPEED = 10,
+	_COLUMN_TRACER_LENGTH = 11,
+	_COLUMN_TRACER_WIDTH = 12,
+	_COLUMN_MAX_LIVE_RANGE = 13,
+	_COLUMN_MAX_TARGET_ASSIST_DIST = 14,
+	_COLUMN_BURST_AIM_PERTURB = 19,
+	_COLUMN_BURST_SPEED = 20,
+	_COLUMN_BURST_LENGTH = 21,
+	_COLUMN_BURST_WIDTH = 22,
+	_COLUMN_BURST_RANGE = 23,			// The port takes it as the reserve ammo, which has no limit on the Xbox
+	_COLUMN_RECHARGE_RATE = 26,			// Not read by the Xbox code, which refills the energy with other columns
+	_COLUMN_BURST_COOLDOWN = 32,
+	_COLUMN_CHARGE_DELAY = 33,
+	_COLUMN_CHARGE_TIME = 34,
+	_COLUMN_WEAPON_CULL_DIST = 43,
+	_COLUMN_UNIT_RECOIL = 44,
+	_COLUMN_MIN_TARGET_ASSIST_DIST = 46,
+	_COLUMN_BURST_ATTACH_PARTICLE_1 = 47,
+	_COLUMN_CHARGE_PARTICLE = 48,
+	_COLUMN_BURST_PARTICLE = 49,
+	_COLUMN_END_PARTICLE = 50,
+	_COLUMN_FIRING_SMOKE_PARTICLE = 51,
+	_COLUMN_BURST_ATTACH_PARTICLE_2 = 52,
+	_COLUMN_DAMAGE_PROFILE = 59,
+	_COLUMN_CHARGED_DAMAGE_PROFILE_1 = 60,
+	_COLUMN_CHARGED_DAMAGE_PROFILE_2 = 61,
+	_COLUMN_CHARGED_DAMAGE_PROFILE_3 = 62,
+	_COLUMN_BURST_HIT_EXPLOSION = 63,
+	_COLUMN_BURST_RICOCHET_EXPLOSION = 64,
+	_COLUMN_FIRE_SOUND = 65,
+	_COLUMN_CHARGE_SOUND = 66,
+	_COLUMN_BURST_SOUND_1 = 67,
+	_COLUMN_BURST_SOUND_2 = 68,
+	_COLUMN_RICOCHET_SOUND = 69,
+	_COLUMN_BURST_BEEP_SOUND = 70,
+	_COLUMN_DECAL = 71,
+	_COLUMN_BURST_DECAL = 72,
+};
+
+// In the order of m_aUserPropVocab and _UserProps_t.
+static constexpr u8 _aUserPropFieldMap[] = {
+	_COLUMN_MESH,
+	_COLUMN_CLIP_AMMO_MAX,
+	_COLUMN_BURST_RANGE,
+	_COLUMN_ROUNDS_PER_SEC,
+	_COLUMN_WEAPON_CULL_DIST,
+	_COLUMN_MAX_LIVE_RANGE,
+	_COLUMN_UNIT_RECOIL,
+	_COLUMN_RECHARGE_RATE,
+	_COLUMN_AIM_PERTURB,
+	_COLUMN_TRACER_SPEED,
+	_COLUMN_TRACER_LENGTH,
+	_COLUMN_TRACER_WIDTH,
+	_COLUMN_TRACER_RED,
+	_COLUMN_TRACER_GREEN,
+	_COLUMN_TRACER_BLUE,
+	_COLUMN_TRACER_ALPHA,
+	_COLUMN_MIN_TARGET_ASSIST_DIST,
+	_COLUMN_MAX_TARGET_ASSIST_DIST,
+	_COLUMN_TRACER_TEXTURE,
+	_COLUMN_MUZZLE_BONE,
+	_COLUMN_DAMAGE_PROFILE,
+	_COLUMN_CHARGED_DAMAGE_PROFILE_1,
+	_COLUMN_CHARGED_DAMAGE_PROFILE_2,
+	_COLUMN_CHARGED_DAMAGE_PROFILE_3,
+	_COLUMN_FIRE_SOUND,
+	_COLUMN_CHARGE_SOUND,
+	_COLUMN_BURST_SOUND_1,
+	_COLUMN_BURST_SOUND_2,
+	_COLUMN_BURST_BEEP_SOUND,
+	_COLUMN_DECAL,
+	_COLUMN_CHARGE_PARTICLE,
+	_COLUMN_BURST_PARTICLE,
+	_COLUMN_END_PARTICLE,
+	_COLUMN_BURST_AIM_PERTURB,
+	_COLUMN_BURST_COOLDOWN,
+	_COLUMN_CHARGE_DELAY,
+	_COLUMN_CHARGE_TIME,
+	_COLUMN_BURST_SPEED,
+	_COLUMN_BURST_LENGTH,
+	_COLUMN_BURST_WIDTH,
+	_COLUMN_BURST_ATTACH_PARTICLE_1,
+	_COLUMN_FIRING_SMOKE_PARTICLE,
+	_COLUMN_BURST_ATTACH_PARTICLE_2,
+	_COLUMN_BURST_HIT_EXPLOSION,
+	_COLUMN_BURST_RICOCHET_EXPLOSION,
+	_COLUMN_RICOCHET_SOUND,
+	_COLUMN_BURST_DECAL,
 };
 
 const FGameDataMap_t CWeaponLaser::m_aUserPropMapTable[] = {
@@ -408,6 +460,8 @@ BOOL CWeaponLaser::InitSystem( void ) {
 
 	fang_MemZero( m_aUserProps, sizeof(m_aUserProps) );
 
+	FGAMEDATA_CHECK_FIELD_MAP( _aUserPropFieldMap, m_aUserPropVocab );
+
 	// Read the user properties for all EUK levels of this weapon...
 	if( !fgamedata_ReadFileUsingMap( m_aUserPropMapTable, _USER_PROP_FILENAME, _aUserPropFieldMap ) ) {
 		DEVPRINTF( "CWeaponLaser::InitSystem(): Could not read user properties from file '%s'.\n", _USER_PROP_FILENAME );
@@ -415,50 +469,13 @@ BOOL CWeaponLaser::InitSystem( void ) {
 		return FALSE;
 	}
 
-	// Retail tracer colour lives in fields 3..6 of each laser table. Read it
-	// explicitly: the source's 25-field vocab has no slot for it.
-	{
-		static const FGameData_TableEntry_t RetailFloat = {
-			FGAMEDATA_VAR_TYPE_FLOAT | FGAMEDATA_FLAGS_FLOAT_X, sizeof(f32),
-			F32_DATATABLE_0, F32_DATATABLE_0 };
-		FMemFrame_t Frame = fmem_GetFrame();
-		FGameDataFileHandle_t hFile = fgamedata_LoadFileToFMem( _USER_PROP_FILENAME );
-		if( hFile != FGAMEDATA_INVALID_FILE_HANDLE ) {
-			for( u32 n = 0; n < EUK_COUNT_LASER; ++n ) {
-				FGameDataTableHandle_t hTable = fgamedata_GetFirstTableHandle( hFile, m_aUserPropMapTable[n].pszTableName );
-				if( hTable == FGAMEDATA_INVALID_TABLE_HANDLE ) {
-					continue;
-				}
-				f32 afColor[4];
-				BOOL bOK = TRUE;
-				for( u32 c = 0; bOK && c < 4; ++c ) {
-					bOK = fgamedata_GetFieldFromTable( hTable, 3 + c, &RetailFloat, &afColor[c] );
-				}
-				if( bOK ) {
-					for( u32 c = 0; c < 4; ++c ) {
-						_aRetailTracerColor[n][c] = afColor[c];
-					}
-				}
-			}
-		}
-		fmem_ReleaseFrame( Frame );
-	}
-
 	// PC port: the fire sound now resolves through the 'LaserFire' sound
-	// group (retail semantics - w_laser.csv field 65 is a group name), which
+	// group (retail semantics - the field holds a group name), which
 	// replaces the old raw-SFX alias fallback that remapped the never-
 	// resolving 'LaserFire' bank name to 'Fire Laser EUK1' by hand.
 	m_pSoundGroupImpactEnergy = CFSoundGroup::RegisterGroup( "Energy" );
 
 	// Do this for each EUK level...
-	// The retail laser muzzle flash is a particle (fields 47-50); the source's
-	// textured card used fields that map to unrelated retail floats (400x50),
-	// which drew a screen-sized flash. Disable the card.
-	for( i=0; i<EUK_COUNT_LASER; ++i ) {
-		m_aUserProps[i].fMuzzleWidth = 0.0f;
-		m_aUserProps[i].fMuzzleHeight = 0.0f;
-	}
-
 	for( i=0; i<EUK_COUNT_LASER; i++ ) {
 		{
 			m_aoTracerDef[i].pUser = NULL;				// This will get set at the point of spawning the tracers.
@@ -701,8 +718,8 @@ BOOL CWeaponLaser::ClassHierarchyBuild( void ) {
 			}
 			{
 				CFColorRGBA BeamColor;
-				BeamColor.Set( _aRetailTracerColor[2][0], _aRetailTracerColor[2][1],
-							   _aRetailTracerColor[2][2], _aRetailTracerColor[2][3] );
+				BeamColor.Set( m_aUserProps[2].afTracerColor[0], m_aUserProps[2].afTracerColor[1],
+							   m_aUserProps[2].afTracerColor[2], m_aUserProps[2].afTracerColor[3] );
 				m_apL3_LaserBeam[0]->SetColor( BeamColor );
 				m_apL3_LaserBeam[1]->SetColor( BeamColor );
 			}
@@ -1572,8 +1589,7 @@ void CWeaponLaser::ClassHierarchyWork( void ) {
 
 		const BOOL bBurst = m_bBurstThisFrame;
 		// XBE 0x001431d0 selects the spread from two different retail columns:
-		// +0x28 (w_laser.csv field 10) for normal bolts and +0x50 (field 20)
-		// for charged bursts. Field 17 is not the aim perturb.
+		// +0x28 for normal bolts and +0x50 for charged bursts.
 		const f32 fPerturbFactor = bBurst
 			? m_aUserProps[m_nUpgradeLevel].fAimPerturbBurst
 			: m_aUserProps[m_nUpgradeLevel].fAimPerturb;
@@ -1673,10 +1689,10 @@ void CWeaponLaser::ClassHierarchyWork( void ) {
 				}
 
 				pTracerDef->pUser = this;
-				pTracerDef->ColorRGBA.Set( _aRetailTracerColor[m_nUpgradeLevel][0],
-										  _aRetailTracerColor[m_nUpgradeLevel][1],
-										  _aRetailTracerColor[m_nUpgradeLevel][2],
-										  _aRetailTracerColor[m_nUpgradeLevel][3] );
+				pTracerDef->ColorRGBA.Set( m_aUserProps[m_nUpgradeLevel].afTracerColor[0],
+										  m_aUserProps[m_nUpgradeLevel].afTracerColor[1],
+										  m_aUserProps[m_nUpgradeLevel].afTracerColor[2],
+										  m_aUserProps[m_nUpgradeLevel].afTracerColor[3] );
 				pTracerDef->UnitDir_WS = vFireUnitDir;
 				pTracerDef->TailPos_WS = vecMuzzlePoint;
 				pTracerDef->nUser = nTracerUser;	// ricochet counter low nibble
