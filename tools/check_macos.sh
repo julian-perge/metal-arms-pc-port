@@ -3,8 +3,9 @@
 #
 #   tools/check_macos.sh [build|title|level|pad|csv|all|slide]     (default: all)
 #
-# build  ./build.sh exits 0, and build/macos/metalarms is a Mach-O 64-bit arm64 executable
-#        with no other architecture in it.
+# build  tools/check_shaders.py accepts the compiled shader tables, ./build.sh exits 0, and
+#        build/macos/metalarms is a Mach-O 64-bit arm64 executable with no other architecture
+#        in it.
 # title  The built game starts in the `play` launch mode on assets/ and reaches the title
 #        screen or the main menu. The frame goes to <evidence>/title.png.
 #        tools/check_mst.py must accept assets/mettlearms_xb.mst first. The modes title, level
@@ -73,6 +74,8 @@ need_data() {
 
 check_build() {
     need_macos
+    command -v uv >/dev/null 2>&1 || fail "uv is not installed (the Python tools run through uv)"
+    uv run --quiet --script tools/check_shaders.py || fail "a shader table does not match its source"
     mkdir -p build/check
     echo "--- ./build.sh (log: build/check/build.log) ---"
     ./build.sh > build/check/build.log 2>&1

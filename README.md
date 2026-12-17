@@ -217,7 +217,7 @@ first. The engine does not stop when the header is not exact: it logs
 
 | Mode | What it proved on an M2 Pro |
 |---|---|
-| `build` | `./build.sh` exits 0 and the result is a Mach-O 64-bit arm64 executable. |
+| `build` | `tools/check_shaders.py` passes, `./build.sh` exits 0 and the result is a Mach-O 64-bit arm64 executable. |
 | `title` | The game reaches the main menu and draws it with its 3D scene: about 3500 draw calls in the judged frame. |
 | `level` | A new game from the menus loads the first campaign level (`WEDMmines01`, "Seal the Mines") and draws it: about 1800 draw calls in the judged frame. |
 | `pad` | The left stick of an SDL virtual gamepad moved Glitch more than 35 feet in 3 s. With no input he did not move. |
@@ -259,6 +259,11 @@ Mac or in MSYS2 on the Windows PC. It builds two of them, with no optimization i
 `build/check-windows` and as `RelWithDebInfo`, the build type of a release, in
 `build/check-windows-release`. It fails when one of them does not compile and link.
 It does not run them.
+
+`tools/check_shaders.py` fails when a compiled pixel shader table
+(`Lib/Fang2/dx/CompiledPShader*.h`) does not match its `.nvp` or `.psh` source, and
+prints the numbers to use. `tools/check_windows_build.sh` and `tools/check_macos.sh build`
+run it first.
 
 `tools/check_pads.py` runs in MSYS2 bash on the Windows PC, after
 `./build.sh pad_check pad_standin`. It needs no pad: a stand-in `dinput8.dll` sends

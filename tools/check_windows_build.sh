@@ -10,11 +10,16 @@
 #
 # MA_TOOLS names the folder that holds bin/i686-w64-mingw32-gcc and g++. When it is unset, the script
 # uses the Homebrew mingw-w64 (`brew install mingw-w64`).
+#
+# tools/check_shaders.py must accept the compiled shader tables first.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 
 fail() { echo "FAIL: $*"; exit 1; }
 pass() { echo "PASS: $*"; }
+
+command -v uv >/dev/null 2>&1 || fail "uv is not installed (the Python tools run through uv)"
+uv run --quiet --script tools/check_shaders.py || fail "a shader table does not match its source"
 
 TOOLS="${MA_TOOLS:-}"
 if [ -z "$TOOLS" ]; then
