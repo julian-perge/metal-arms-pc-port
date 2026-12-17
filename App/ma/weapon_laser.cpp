@@ -352,8 +352,7 @@ const FGameData_TableEntry_t CWeaponLaser::m_aUserPropVocab[] = {
 };
 
 
-// Field indices are zero-based columns in w_laser.csv. Entry 9 is the normal
-// aim perturb (CSV field 10) and entry 19 is the burst aim perturb (field 20).
+// Field indices are zero-based columns in w_laser.csv.
 static const u8 _aUserPropFieldMap[] = {
 	0, 7, 23, 8, 43, 56, 13, 44, 15, 26, 9, 10, 11, 12, 34, 46, 14,
 	2, 1, 20, 21, 59, 60, 61, 62, 65, 66, 67, 68, 70, 71,
@@ -1572,8 +1571,8 @@ void CWeaponLaser::ClassHierarchyWork( void ) {
 
 		const BOOL bBurst = m_bBurstThisFrame;
 		// XBE 0x001431d0 selects the spread from two different retail columns:
-		// +0x28 (w_laser.csv field 10) for normal bolts and +0x50 (field 20)
-		// for charged bursts. Field 17 is not the aim perturb.
+		// +0x28 (w_laser.csv column 9, 0-based) for normal bolts and +0x50
+		// (column 19) for charged bursts.
 		const f32 fPerturbFactor = bBurst
 			? m_aUserProps[m_nUpgradeLevel].fAimPerturbBurst
 			: m_aUserProps[m_nUpgradeLevel].fAimPerturb;

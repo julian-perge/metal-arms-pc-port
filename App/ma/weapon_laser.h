@@ -114,8 +114,8 @@ private:
 		f32 fRechargeRate;					// Rate at which the weapon will recharge (this % per second)
 		f32 fOORechargeRate;
 
-		// Retail w_laser.csv field 10: the laser's per-shot aim perturb in
-		// world-space units. XBE 0x001431d0 passes this straight into the
+		// Retail w_laser.csv column 9 (0-based): the laser's per-shot aim perturb
+		// in world-space units. XBE 0x001431d0 passes this straight into the
 		// tracer spawner (0x00142290) for normal bolts.
 		f32 fAimPerturb;
 
@@ -144,9 +144,9 @@ private:
 		// a raw bank SFX name.
 		CFSoundGroup *pSoundGroupFire;		// The sound made when firing
 
-		// Retail additions for the L2 charge/burst path (w_laser.csv fields
-		// 68-72). The source drop predates them; they are parsed and used by
-		// the charged-shot path below.
+		// Retail additions for the L2 charge/burst path (w_laser.csv columns
+		// 66-68 and 70, 0-based). The source drop predates them; they are parsed
+		// and used by the charged-shot path below.
 		CFSoundGroup *pSoundGroupCharge;	// 'LaserCharge'
 		CFSoundGroup *pSoundGroupBurst1;	// 'LaserBurst1'
 		CFSoundGroup *pSoundGroupBurst2;	// 'LaserBurst2'
@@ -159,8 +159,8 @@ private:
 		FParticle_DefHandle_t hRetailBurstParticle;
 		FParticle_DefHandle_t hRetailEndParticle;
 
-		// Retail w_laser.csv field 20: the charged-burst aim perturb. The
-		// retail value is zero (bursts are exact), but keep it data-driven.
+		// Retail w_laser.csv column 19 (0-based): the charged-burst aim perturb.
+		// The retail value is zero (bursts are exact), but keep it data-driven.
 		f32 fAimPerturbBurst;
 
 		// Retail L2 charge/burst timing, energy and burst tracer shape.
@@ -176,8 +176,8 @@ private:
 		f32 fRetailBurstLength;
 		f32 fRetailBurstWidth;
 
-		// Retail charged-burst impact package (w_laser.csv columns 48,
-		// 52-53, 64-65, 70 and 73).
+		// Retail charged-burst impact package (w_laser.csv columns 47,
+		// 51, 52, 63, 64, 69 and 72, 0-based).
 		FParticle_DefHandle_t hRetailBurstAttachParticle1;		// 'Laser04'
 		FParticle_DefHandle_t hRetailFiringSmokeParticle;		// 'LsrSmoke3'/'LsrSmoke1'
 		FParticle_DefHandle_t hRetailBurstAttachParticle2;		// 'LsrSmoke4'/'LsrSmoke2'
