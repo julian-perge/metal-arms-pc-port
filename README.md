@@ -303,14 +303,15 @@ the back buffer. On Windows it ends with an error while MSAA is on.
 | `[Video]` | `FrameRateCap` | 60 | Highest frame rate while the game does not hold its own rate. `0` = no limit. The game logic was tuned for 60 fps. `tools/check_macos.sh slide` measures how Glitch moves with the cap and without it |
 | `[Video]` | `MSAA` | 0 | Multisample anti-aliasing: `0` off, or `2`/`4`/`8`/`16` samples; uses the highest level the driver reports at or below the request (also in the launcher) |
 | `[Mouse]` | `Sensitivity` | 1.0 | Mouse-look scale |
+| `[Pad]` | `TurnBoost` | 0.5 | How much faster Glitch turns when the right stick is pushed all the way to the side: `0` = no extra speed, `1` = the extra speed of the Xbox version. Above the middle of the look sensitivity this extra speed stays the same |
 | `[KEYMAP]` | `Jump`, `SelectPrimary`, `SelectSecondary`, `Action`, `Start`, `Back`, `Fire`, `Aim`, `Black`, `White`, `Crouch`, `Melee` | default bindings | Keyboard overrides for the pad action layer; buttons only (WASD / IJKL / arrows are fixed), unknown key names fall back to the default |
 | `[Paths]` | `MasterFile`, `Level`, `ScreenshotDir`, `ModRoot` | auto | Advanced; `MasterFile` is normally not needed. `ModRoot` forces one profile for testing |
 | `[Mods]` | `Enabled` | 0 | Launcher checkbox; 1 scans `mods/` for runtime profiles |
 | `[Debug]` | `LogFile`, `TempProbes`, `WireLightForce`, `WireCullNone` | off | Development-only diagnostics; retail mode ignores them |
 
 Earlier builds had the `[Audio]` keys `Volume2D` and `MinDistanceFraction`. They are
-gone: 2D sounds play at their own volume and 3D sounds follow the rolloff curve
-of the Xbox build, as on the Xbox. The game ignores the old keys in an existing
+gone: the volume of 2D sounds, speech and music and the distance gain of 3D sounds
+are those of the Xbox build. The game ignores the old keys in an existing
 `user-data/ma_win.ini`.
 
 `MSAA` is requested, not forced: `4` uses 4x only if the driver reports it,

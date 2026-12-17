@@ -1553,7 +1553,7 @@ void CDDRStage::_CheckOnGlitch( void ) {
 
 	CFSoundGroup::PlaySound( CSpyVsSpySoundCenter::GetGroup( CSpyVsSpySoundCenter::SOUND_SCRATCH ) );
 
-	level_FadeMusicVolume( 0.1f, 2.0f );
+	level_FadeMusicVolume( 0.1f / _DDR_MUSIC_VOL, 2.0f );
 }
 
 void CDDRStage::_CheckGlitchWork( void ) {
@@ -1584,7 +1584,7 @@ void CDDRStage::_CheckGlitchWork( void ) {
 			CHumanControl *pControl = (CHumanControl *) CSpyVsSpy::GetGlitch()->Controls();
 			pControl->m_nPadFlagsJump &= ~GAMEPAD_BUTTON_1ST_PRESS_MASK;
 
-			level_FadeMusicVolume( _DDR_MUSIC_VOL, 2.0f );
+			level_FadeMusicVolume( 1.0f, 2.0f );
 		}
 	} else {
 		m_fIdleTimer -= FLoop_fPreviousLoopSecs;
