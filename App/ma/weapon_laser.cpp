@@ -303,7 +303,7 @@ const FGameData_TableEntry_t CWeaponLaser::m_aUserPropVocab[] = {
 };
 
 
-// The columns of w_laser.csv that the port reads, named after their use in the Xbox code. The retail vocabulary is at
+// The columns of w_laser.csv that the port reads. The retail vocabulary is at
 // 0x00353f18 in default.xbe.
 enum {
 	_COLUMN_MESH = 0,

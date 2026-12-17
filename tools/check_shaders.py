@@ -10,8 +10,8 @@ usage: check_shaders.py
 The tables (CompiledPShader*.h) hold ps.1.1 tokens from the DirectX 8 assembler, which is not in
 the repo, so they are edited by hand. The source of a table is the .nvp file with the same name, or
 the .psh file of the Xbox version of the shader, fxb in place of fdx8. This script assembles both
-and compares the tokens, with operands and modifiers. No build compiles the fxb tables, so it leaves
-them out.
+and compares the tokens, with operands and modifiers. Of the fxb tables, only the two CubeReflect
+ones are in a build (see fdx8shaders.h), so it leaves the others out.
 """
 
 import re
@@ -192,7 +192,9 @@ def check(table: Path, source: Path | None, xbox: Path | None) -> list[str]:
 
 
 def main() -> None:
-    tables = sorted(DX.glob("CompiledPShaderfdx8*.h"))
+    tables = sorted(
+        [*DX.glob("CompiledPShaderfdx8*.h"), *DX.glob("CompiledPShaderfxbCubeReflect*.h")]
+    )
     if not tables:
         sys.exit(f"FAIL: no CompiledPShaderfdx8*.h in {DX}")
     # Some names differ from the name of their table in upper and lower case.
