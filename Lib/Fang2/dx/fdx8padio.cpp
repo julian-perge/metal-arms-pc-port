@@ -145,6 +145,13 @@ static BOOL _abXInputPrevConnected[ FPADIO_MAX_DEVICES ];
 // fpadio_ApplyAllForcefeedbacks once per frame (decision D6).
 static f32 _afMotorCoarse[ FPADIO_MAX_DEVICES ], _afMotorFine[ FPADIO_MAX_DEVICES ];
 
+// A call for a slot with no pad takes about 0.2 ms, because XInput looks for new devices. So the sampling thread asks
+// an empty slot once per second, and the game thread sends rumble only to a slot with a pad, and only a new value.
+#define _XINPUT_EMPTY_SLOT_RETRY_MS			1000
+static DWORD _adwXInputEmptySince[ FPADIO_MAX_DEVICES ];
+static _XInputVibration_t _aoXInputVibrationSent[ FPADIO_MAX_DEVICES ];
+static BOOL _abXInputVibrationKnown[ FPADIO_MAX_DEVICES ];	// FALSE until the pad has taken a first value
+
 static BOOL _XInputLoad( void )
 {
 	static const char *const _apszModules[] = { "xinput1_4.dll", "xinput9_1_0.dll", "xinput1_3.dll" };
@@ -501,7 +508,15 @@ static void _XInputSample( u32 uSlot, FPadio_Sample_t *poSample )
 
 	fang_MemZero( paf, sizeof( poSample->afInputValues ) );
 
+	if( !_abXInputPrevConnected[ uSlot ] && _adwXInputEmptySince[ uSlot ] &&
+		( ( GetTickCount() - _adwXInputEmptySince[ uSlot ] ) < _XINPUT_EMPTY_SLOT_RETRY_MS ) )
+	{
+		poSample->bValid = FALSE;
+		return;
+	}
+
 	bConnected = _pfnXInputGetState && ( _XINPUT_OK == _pfnXInputGetState( uSlot, &oState ) );
+	_adwXInputEmptySince[ uSlot ] = bConnected ? 0 : GetTickCount();
 
 	// Hotplug: log the edges only (phase-3 acceptance -- unplug/replug live).
 	if( bConnected != _abXInputPrevConnected[ uSlot ] )
@@ -1505,6 +1520,14 @@ void fpadio_Uninstall( void )
 		}
 	}
 
+	// A pad keeps its last rumble value after the game has ended. Every slot gets the stop, because a pad can have
+	// connected after the last sample.
+	_XInputVibration_t oStop = { 0, 0 };
+	for( u32 uSlot = 0; _pfnXInputSetState && ( uSlot < FPADIO_MAX_DEVICES ); ++uSlot )
+	{
+		_pfnXInputSetState( uSlot, &oStop );
+	}
+
 	FDX8_SAFE_RELEASE( _pDInput );
 	_XInputUnload();
 
@@ -1569,9 +1592,20 @@ void fpadio_ApplyAllForcefeedbacks( void )
 		oVibration.wLeftMotorSpeed  = (WORD)( ( bFocus ? _afMotorCoarse[ uIndex ] : 0.0f ) * 65535.0f );
 		oVibration.wRightMotorSpeed = (WORD)( ( bFocus ? _afMotorFine[   uIndex ] : 0.0f ) * 65535.0f );
 
-		// Disconnected slots return _XINPUT_ERROR_DEVICE_NOT_CONNECTED -- a
-		// no-op, which also keeps kb-only players' pads silent.
-		_pfnXInputSetState( poDevice->uXInputSlot, &oVibration );
+		_XInputVibration_t *poSent = &( _aoXInputVibrationSent[ poDevice->uXInputSlot ] );
+		if( !_abXInputPrevConnected[ poDevice->uXInputSlot ] )
+		{
+			// A pad can connect while it still rumbles, for example after a crash, so it always gets a first value.
+			_abXInputVibrationKnown[ poDevice->uXInputSlot ] = FALSE;
+			continue;
+		}
+
+		if( ( !_abXInputVibrationKnown[ poDevice->uXInputSlot ] || poSent->wLeftMotorSpeed != oVibration.wLeftMotorSpeed || poSent->wRightMotorSpeed != oVibration.wRightMotorSpeed ) &&
+			( _XINPUT_OK == _pfnXInputSetState( poDevice->uXInputSlot, &oVibration ) ) )
+		{
+			*poSent = oVibration;
+			_abXInputVibrationKnown[ poDevice->uXInputSlot ] = TRUE;
+		}
 	}
 
 } // fpadio_ApplyAllForcefeedbacks

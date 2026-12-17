@@ -30,6 +30,7 @@
 #include "fmesh.h"
 #include "fclib.h"
 #include "faudio.h"
+#include "fpadio.h"
 
 #include "floop.h"
 #include "fres.h"
@@ -2446,6 +2447,16 @@ static void _RestoreLostDevice( void )
 	if( bMoviePlays )
 	{
 		fmovie2_Pause( TRUE );
+	}
+
+	// No frame runs until the device is back, so a motor that is on would stay on.
+	if( fpadio_IsInstalled() )
+	{
+		for( u32 uPad = 0; uPad < FPADIO_MAX_DEVICES; ++uPad )
+		{
+			fpadio_SetForcefeedback_XB( uPad, 0.0f, 0.0f );
+		}
+		fpadio_ApplyAllForcefeedbacks();
 	}
 
 	// Notify modules that we're about to reset the device...
