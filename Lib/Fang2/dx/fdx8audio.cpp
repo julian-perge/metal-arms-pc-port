@@ -3307,7 +3307,8 @@ void CFAudioEmitter::SetVolume( f32 fVolume )
 	BOOL bVolumeIncreased = ( fTemp >= 0.0f ) ? TRUE : FALSE;
 
 	fTemp = ( fTemp * fTemp );
-	if( ( ! ( ( _EMITTER_STATE_CHANGE_DUCKABLE | _EMITTER_STATE_CHANGE_DUCKING ) & poVirtualEmitter->uStateChanges ) ) && // Ducking state change.
+	if( ( _fDuckingFactor > 0.98f ) && // A new emitter has volume 1 and is not ducked yet. Test of the retail build (0x0025C816).
+		( ! ( ( _EMITTER_STATE_CHANGE_DUCKABLE | _EMITTER_STATE_CHANGE_DUCKING ) & poVirtualEmitter->uStateChanges ) ) && // Ducking state change.
 		( _SIGNIFICANT_VOLUME_CHANGE_SQ > fTemp ) )
 	{
 		// Indistinguishable difference.
@@ -3571,16 +3572,13 @@ void CFAudioEmitter::SetDuckable( BOOL bDuckable )
 	//
 	////
 
-	if( _EMITTER_PROPERTIES_DUCKABLE ^ ( poVirtualEmitter->uProperties & _EMITTER_PROPERTIES_DUCKABLE ) )
-	{
-		poVirtualEmitter->uStateChanges |= _EMITTER_STATE_CHANGE_DUCKABLE;
-		if( bDuckable ) {
-			poVirtualEmitter->uProperties |= _EMITTER_PROPERTIES_DUCKABLE;
-		} else {
-			poVirtualEmitter->uProperties &= ~_EMITTER_PROPERTIES_DUCKABLE;
-		}
-		SetVolume( poVirtualEmitter->fVolume );
+	poVirtualEmitter->uStateChanges |= _EMITTER_STATE_CHANGE_DUCKABLE;
+	if( bDuckable ) {
+		poVirtualEmitter->uProperties |= _EMITTER_PROPERTIES_DUCKABLE;
+	} else {
+		poVirtualEmitter->uProperties &= ~_EMITTER_PROPERTIES_DUCKABLE;
 	}
+	SetVolume( poVirtualEmitter->fVolume );
 
 } // CFAudioEmitter::SetDuckable
 
