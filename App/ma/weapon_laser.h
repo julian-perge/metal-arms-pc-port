@@ -105,47 +105,40 @@ private:
 
 		f32 fWeaponCullDist;				// Don't draw the weapon if it's this far from the camera
 
-		f32 fRocketsInPoolCount;			// The number of rockets in the projectile pool
 		f32 fMaxLiveRange;					// The maximum distance the rocket can travel before self-destructing
 		f32 fUnitRecoil;					// amount of recoil this weapon generates
-
-		f32 fRocketCullDist;				// Don't draw the rocket if it's this far from the camera
 
 		f32 fRechargeRate;					// Rate at which the weapon will recharge (this % per second)
 		f32 fOORechargeRate;
 
-		// Retail w_laser.csv field 10: the laser's per-shot aim perturb in
-		// world-space units. XBE 0x001431d0 passes this straight into the
+		// The laser's per-shot aim perturb in world-space units. XBE 0x001431d0 passes this straight into the
 		// tracer spawner (0x00142290) for normal bolts.
 		f32 fAimPerturb;
 
 		f32 fRocketSpeed;					// Rocket's linear speed
 		f32 fTracerLength;					// The length of the tracer in the world.
 		f32 fTracerWidth;					// The width of the tracer in the world.
+		f32 afTracerColor[4];
 
-		f32 fDistFromWeaponOrigToMuzzle;	// Distance from the weapon's origin to where the projectiles come out
 		f32 fMinTargetAssistDist;			// The minimum targeting assistance distance (closer than this gets clamped)
 		f32 fMaxTargetAssistDist;			// The maximum targeting assistance distance (farther will not get assisted) (0=no targeting assistance)
 
 		cchar *pszL12_TexName;				// Texture to use for the tracer.
 
-		cchar *pszMuzzleTex;				// Texture to use for the muzzle flash.
-		f32 fMuzzleWidth;					// Width of the muzzle flash.
-		f32 fMuzzleHeight;					// Height of the muzzle flash.
+		cchar *pszMuzzleBone;				// The shots come out of this bone
 
 		cchar *pszDamageProfile;			// Damage profile string (references a damage profile in damage.csv)
 
-		// Retail charged-shot damage tiers: entries 60-62 (LaserL*x).
+		// Retail charged-shot damage tiers (LaserL*x).
 		CDamageProfile *apChargedDamageProfile[3];
 
 		// Sound group - retail's vocab flags are 0x81000 =
-		// STRING_TO_SOUND_GROUP|NONE_TO_NULL; w_laser.csv field 65 holds the
+		// STRING_TO_SOUND_GROUP|NONE_TO_NULL; the field holds the
 		// group name 'LaserFire' (snd_wpn.csv -> SFX 'Fire Laser EUK1'), not
 		// a raw bank SFX name.
 		CFSoundGroup *pSoundGroupFire;		// The sound made when firing
 
-		// Retail additions for the L2 charge/burst path (w_laser.csv fields
-		// 68-72). The source drop predates them; they are parsed and used by
+		// Retail additions for the L2 charge/burst path. The source drop predates them; they are parsed and used by
 		// the charged-shot path below.
 		CFSoundGroup *pSoundGroupCharge;	// 'LaserCharge'
 		CFSoundGroup *pSoundGroupBurst1;	// 'LaserBurst1'
@@ -154,30 +147,24 @@ private:
 
 		FDecalDefHandle_t hDecalDef;		// decal def
 
-		// Retail L2 charge/burst particles (w_laser.csv entries 48-50).
+		// Retail L2 charge/burst particles.
 		FParticle_DefHandle_t hRetailChargeParticle;
 		FParticle_DefHandle_t hRetailBurstParticle;
 		FParticle_DefHandle_t hRetailEndParticle;
 
-		// Retail w_laser.csv field 20: the charged-burst aim perturb. The
+		// The charged-burst aim perturb. The
 		// retail value is zero (bursts are exact), but keep it data-driven.
 		f32 fAimPerturbBurst;
 
-		// Retail L2 charge/burst timing, energy and burst tracer shape.
-		// Columns (0-based): 32 (cooldown), 33 (pre-charge delay), 34
-		// (charge time), 37/38 (ready and post-burst energy), 20-22 (burst
-		// shape). The retail vocabulary is at 0x00353f18 in default.xbe.
+		// Retail L2 charge/burst timing and burst tracer shape.
 		f32 fRetailBurstCooldown;
 		f32 fRetailChargeDelay;
 		f32 fRetailChargeTime;
-		f32 fRetailReadyEnergy;
-		f32 fRetailEnergyAfterBurst;
 		f32 fRetailBurstSpeed;
 		f32 fRetailBurstLength;
 		f32 fRetailBurstWidth;
 
-		// Retail charged-burst impact package (w_laser.csv columns 48,
-		// 52-53, 64-65, 70 and 73).
+		// Retail charged-burst impact package.
 		FParticle_DefHandle_t hRetailBurstAttachParticle1;		// 'Laser04'
 		FParticle_DefHandle_t hRetailFiringSmokeParticle;		// 'LsrSmoke3'/'LsrSmoke1'
 		FParticle_DefHandle_t hRetailBurstAttachParticle2;		// 'LsrSmoke4'/'LsrSmoke2'
@@ -190,6 +177,7 @@ private:
 
 	typedef struct {
 		CFWorldMesh *m_pWorldMesh;						// This EUK's world mesh
+		s32 m_nMuzzleBoneIndex;
 	} _ResourceData_t;
 
 

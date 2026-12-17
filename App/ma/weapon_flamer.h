@@ -101,9 +101,7 @@ private:
 
 		FMesh_t *pMeshEjectClip;			// Eject clip mesh
 
-		f32 fSoundRadius;					// Distance sound from this weapon travels
-
-		// Sound groups (retail CSV fields 24-30: TstFire/TstTail/TstBurn/
+		// Sound groups (TstFire/TstTail/TstBurn/
 		// TstMT/TstEject/TstClip/TstSlap; TstBurn is unread by this source).
 		// Retail's vocab flags are 0x81000 = STRING_TO_SOUND_GROUP|
 		// NONE_TO_NULL - those names exist only as sound groups in

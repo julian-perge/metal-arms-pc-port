@@ -198,7 +198,6 @@ typedef struct {
 	CFSoundGroup *pRespawnSound;
 	cchar *pszParticleName;
 	cchar *pszRespawnParticleName;
-	cchar *pszEUKMeshName;
 	cchar *pszMeshAnimName;
 	f32 fHUDScale;
 	f32 fHUDScaleSpecialEUK;
@@ -243,13 +242,6 @@ const FGameData_TableEntry_t CCollectableType::m_aGameDataVocab[] = {
 	F32_DATATABLE_0,
 
 	// pszParticleRespawnName
-	FGAMEDATA_VAR_TYPE_STRING|
-	FGAMEDATA_FLAGS_STRING_PTR_TO_MAIN_STR_TBL | FGAMEDATA_FLAGS_STRING_NONE_TO_NULL,
-	sizeof( cchar * ),
-	F32_DATATABLE_0,
-	F32_DATATABLE_0,
-
-	// pszEUKMeshName
 	FGAMEDATA_VAR_TYPE_STRING|
 	FGAMEDATA_FLAGS_STRING_PTR_TO_MAIN_STR_TBL | FGAMEDATA_FLAGS_STRING_NONE_TO_NULL,
 	sizeof( cchar * ),
@@ -338,17 +330,8 @@ BOOL CCollectableType::Setup( void ) {
 		goto _ExitWithError;
 	}
 
-	// Only load the special EUK if we need it
-	if( m_bSpecialEUK ) {
-		if( m_pszEUKMeshName ) {
-			if( !_SetupMeshPool( m_uMeshPoolSize, &m_pEUKMeshPool, &m_pEUKMesh, m_pszEUKMeshName, FALSE, TRUE ) ) {
-				goto _ExitWithError;
-			}
-		} else {
-			// We didn't get a mesh name, don't bother thinking it is special
-			m_bSpecialEUK = FALSE;
-		}
-	}
+	// The goodies table has no column for a special EUK mesh
+	m_bSpecialEUK = FALSE;
 
 	// Load particles
 	// In world particles
@@ -524,7 +507,6 @@ void CCollectableType::_ClearDataMembers( void ) {
 
 	m_pszParticleName = NULL;
 	m_pszParticleRespawnName = NULL;
-	m_pszEUKMeshName = NULL;
 	m_pszMeshAnimName = NULL;
 
 	m_pPickupSound			= NULL;
@@ -646,11 +628,6 @@ _ExitWithError:
 }
 
 BOOL CCollectableType::_SetupAnimation( void ) {
-	// If we have a special EUK mesh, don't allow animation
-	if( m_pszEUKMeshName && m_bSpecialEUK ) {
-		return TRUE;
-	}
-
 	FResFrame_t Res = fres_GetFrame();
 
 	if( m_pszMeshAnimName ) {
@@ -2154,8 +2131,8 @@ _ExitWithError:
 	return FALSE;
 }
 
-static const u8 _aCollectableFieldMap[] = {
-	0, 1, 2, 4, 5, 6, 7, 8, 8, 9, 10, 11,
+static constexpr u8 _aCollectableFieldMap[] = {
+	0, 1, 2, 4, 5, 6, 7, 8, 9, 10, 11,
 };
 
 void CCollectable::_LoadFromGameData( FGameDataTableHandle_t hTable ) {
@@ -2176,6 +2153,7 @@ void CCollectable::_LoadFromGameData( FGameDataTableHandle_t hTable ) {
 
 	FResFrame_t ResFrame = fres_GetFrame();
 
+	FGAMEDATA_CHECK_FIELD_MAP( _aCollectableFieldMap, CCollectableType::m_aGameDataVocab );
 	if( !fgamedata_GetTableData( hTable, CCollectableType::m_aGameDataVocab, &UserProp, sizeof( CollectableUserProp_t ), 0, _aCollectableFieldMap ) ) {
 		DEVPRINTF( "CCollectable::_LoadFromGameData(): Trouble parsing data for '%s'.\n", pszTableName );
 		goto _ExitWithError;
@@ -2218,7 +2196,6 @@ void CCollectable::_LoadFromGameData( FGameDataTableHandle_t hTable ) {
 	pType->m_pRespawnSound				= UserProp.pRespawnSound;
     pType->m_pszParticleName			= UserProp.pszParticleName;
 	pType->m_pszParticleRespawnName		= UserProp.pszRespawnParticleName;
-	pType->m_pszEUKMeshName				= UserProp.pszEUKMeshName;
 	pType->m_pszMeshAnimName			= UserProp.pszMeshAnimName;
 	pType->m_fHUDScale					= UserProp.fHUDScale;
 	pType->m_fHUDScaleSpecialEUK		= UserProp.fHUDScaleSpecialEUK;
