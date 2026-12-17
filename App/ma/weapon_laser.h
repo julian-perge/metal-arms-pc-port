@@ -85,6 +85,16 @@ protected:
 //----------------------------------------------------------------------------------------------------------------------------------
 private:
 
+	// In the order of the retail state byte, XBE 0x00142d10.
+	typedef enum {
+		_TRIGGER_STATE_RELEASED,
+		_TRIGGER_STATE_RAPID_FIRE,			// Full pull
+		_TRIGGER_STATE_EASED_OFF,			// Partial pull after rapid fire: no charge before a release
+		_TRIGGER_STATE_CHARGE_DELAY,		// Partial pull: a full pull still goes to rapid fire
+		_TRIGGER_STATE_CHARGING,			// Only a release ends the charge, a full pull does not
+	} _TriggerState_e;
+
+
 	typedef struct {						// NOTE: If you change this structure, you must also change _Anim_e and m_aUserPropVocab
 		cchar *apszMeshName[_MESH_COUNT];	// Mesh names
 
@@ -154,9 +164,9 @@ private:
 		f32 fAimPerturbBurst;
 
 		// Retail L2 charge/burst timing, energy and burst tracer shape.
-		// Columns (0-based): 33 (cooldown), 34 (pre-charge delay), 35
-		// (charge time), 37/39 (ready and post-burst energy), 20-22 (burst
-		// shape).
+		// Columns (0-based): 32 (cooldown), 33 (pre-charge delay), 34
+		// (charge time), 37/38 (ready and post-burst energy), 20-22 (burst
+		// shape). The retail vocabulary is at 0x00353f18 in default.xbe.
 		f32 fRetailBurstCooldown;
 		f32 fRetailChargeDelay;
 		f32 fRetailChargeTime;
@@ -223,14 +233,11 @@ private:
 	BOOL m_bRechargeThisFrame;
 	BOOL m_bFiredLastFrame;
 
-	// Charged shot. XBE 0x00142d10 arms the charge on any partial analog
-	// trigger; a full 1.0 pull stays on the rapid-fire path. The keyboard's
-	// generic Ctrl+fire modifier supplies that partial value, and releasing
-	// it fires the burst tracer.
-	BOOL m_bCharging;
+	// Charged shot. The keyboard's generic Ctrl+fire modifier supplies the
+	// partial pull.
+	_TriggerState_e m_eTriggerState;
 	BOOL m_bBurstThisFrame;
 	u32 m_nBurstDamageTier;
-	BOOL m_bChargeSoundStarted;
 	BOOL m_bChargeReadySoundPlayed;
 	f32 m_fChargeDelayTimer;
 	f32 m_fChargeUnit;
@@ -240,7 +247,6 @@ private:
 	CFWorldLightItem *m_pChargeLight;
 	CFVec3A m_vChargeMuzzle_WS;
 	u16 m_nChargeStartAmmo;
-	u16 m_nChargeCost;
 
 	//////////////////////////////////////////////////////////////////////
 	// Special things that are only used for the level 3 laser.
@@ -281,7 +287,7 @@ public:
 	// Firing:
 	virtual void ComputeMuzzlePoint_WS( CFVec3A *pMuzzlePoint_WS ) const;
 	virtual u32 TriggerWork( f32 fUnitTriggerVal1, f32 fUnitTriggerVal2, const CFVec3A *pTargetPos_WS, const CFVec3A *pBuddyFirePos_WS = NULL );
-	virtual BOOL IsCharging( void ) const { return m_bCharging; }
+	virtual BOOL IsCharging( void ) const { return m_eTriggerState == _TRIGGER_STATE_CHARGING; }
 
 
 	// Rumble:
@@ -326,6 +332,7 @@ private:
 
 	void _ClearDataMembers( void );
 	void _StopChargeEffects( void );
+	void _AbortCharge( void );
 	void _UpdateChargeAmmo( void );
 	u32 _TriggerWorkNormal( f32 fUnitTriggerVal1, const CFVec3A *pvTargetPos_WS, const CFVec3A *pBuddyFirePos_WS );
 	u32 _TriggerWorkCharged( f32 fUnitTriggerVal1, const CFVec3A *pvTargetPos_WS, const CFVec3A *pBuddyFirePos_WS );

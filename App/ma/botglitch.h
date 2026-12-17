@@ -934,6 +934,7 @@ private:
 	void _DebugAnimData( void );
 	void _HandleMeleeAnimations( void );
 	void _HandleMeleeAttack( void );
+	void _SelectTether( void );
 	void _StartGSlap( void );
 	void _MeleeInflictDamage( CEntity *pEntity, CFWorldMesh *pWMesh, FCollImpact_t *pImpact );
 	void _MeleeSpawnEffects( const FCollImpact_t *pImpact );

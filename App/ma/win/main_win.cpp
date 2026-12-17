@@ -743,6 +743,9 @@ static void _LoadConfig( void )
 		Gamepad_fMouseSensitivity = 10.0f;
 	}
 
+	Gamepad_fTurnBoost = oSettings.ReadCustomFloat( "Pad", "TurnBoost", 0.5f );
+	FMATH_CLAMP( Gamepad_fTurnBoost, 0.0f, 1.0f );
+
 	// [KEYMAP] button overrides (phase 2): optional per-action bindings for
 	// the keyboard synth. Absent entry = default binding (see fdx8padio.cpp;
 	// documented in HANDOFF.md). Buttons only; WASD / IJKL / arrows are fixed.
@@ -1655,7 +1658,7 @@ static BOOL _RunGame( void )
 	GameloopParms.nMaxSoundMgrSounds		= GAMELOOP_DEFAULT_MAX_SOUNDS;
 	GameloopParms.bPlayerDeath			= TRUE;
 	GameloopParms.bDebugAI				= FALSE;
-	GameloopParms.nPlatform				= GAMELOOP_PLATFORM_GC;
+	GameloopParms.nPlatform				= GAMELOOP_PLATFORM_XB;
 	GameloopParms.pszInputFilename		= _szLevelFile;
 	GameloopParms.pszScreenShotDir		= _szScreenshotDir;
 	GameloopParms.BGColorRGB				= NULL;

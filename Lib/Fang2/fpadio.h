@@ -194,6 +194,10 @@ extern BOOL fpadio_IsInstalled( void );
 extern void fpadio_SetSynthKeyOverrides( const u32 *pauVKPerInput );
 extern void (*FPadio_pfnOverlaySample)( FPadio_Sample_t *poSample );
 
+// TRUE while a notch of the mouse wheel selects a weapon. gamepad_Sample sets it before each fpadio_GetSamples, which
+// throws the notches away while it is FALSE.
+extern BOOL FPadio_bWheelSelectsWeapon;
+
 // [RUMBLE] (INPUT_MODERNIZATION phase 4, decision D6): unit vibration on the
 // two motors (coarse = low/left, fine = high/right). Declared for every
 // platform because fxbforce.cpp's envelope system is platform-independent and

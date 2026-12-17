@@ -33,6 +33,7 @@ FPad_Sample_t *Gamepad_aapSample[GAMEPAD_MAX_PORT_COUNT+1][GAMEPAD_MAX_ACTIONS];
 static FPad_Sample_t _aNullDebugPortSamples[GAMEPAD_MAX_ACTIONS];	// PC port: see GAMEPAD_NULL_DEBUG_PORT
 u32 Gamepad_nDebugPortIndex;// what controller port should we look at for debug features
 f32 Gamepad_fMouseSensitivity = 1.0f;	// [Mouse] Sensitivity from ma_win.ini (mouse look only)
+f32 Gamepad_fTurnBoost = 0.5f;			// [Pad] TurnBoost from ma_win.ini
 
 
 typedef enum {
@@ -399,9 +400,13 @@ void gamepad_UninitSystem( void ) {
 
 
 extern BOOL CBot_bUseOldBotCollision;
-void gamepad_Sample( void ) 
+void gamepad_Sample( BOOL bWheelSelectsWeapon/*=FALSE*/ ) 
 {
 	FASSERT( _bSystemInitialized );
+
+#if FANG_PLATFORM_WIN
+	FPadio_bWheelSelectsWeapon = bWheelSelectsWeapon;
+#endif
 
 	Gamepad_nPortOnlineMask = fpad_UpdateSamples();
 
