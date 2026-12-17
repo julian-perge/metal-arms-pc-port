@@ -154,9 +154,9 @@ private:
 		f32 fAimPerturbBurst;
 
 		// Retail L2 charge/burst timing, energy and burst tracer shape.
-		// Columns (0-based): 33 (cooldown), 34 (pre-charge delay), 35
-		// (charge time), 37/39 (ready and post-burst energy), 20-22 (burst
-		// shape).
+		// Columns (0-based): 32 (cooldown), 33 (pre-charge delay), 34
+		// (charge time), 37/38 (ready and post-burst energy), 20-22 (burst
+		// shape). The retail vocabulary is at 0x00353f18 in default.xbe.
 		f32 fRetailBurstCooldown;
 		f32 fRetailChargeDelay;
 		f32 fRetailChargeTime;
