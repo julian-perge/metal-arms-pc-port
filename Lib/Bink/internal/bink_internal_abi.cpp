@@ -115,6 +115,16 @@ static bool soundPeaksOn() {
   return on == 1;
 }
 
+/* MA_MUTE=1 on Windows, as in fdx8audio.cpp. */
+static bool muted() {
+#if defined(__APPLE__)
+  return false;
+#else
+  static const char* const value = std::getenv("MA_MUTE");
+  return value && value[0] == '1';
+#endif
+}
+
 /* Selected Bink sound track IDs, set by BinkSetSoundTrack before BinkOpen. */
 U32 g_trackCount = 0;
 U32 g_trackIds[16] = {};
@@ -276,7 +286,7 @@ void audioSetVolume(Movie* movie, S32 volume) {
   if (!audio.available || !audio.buffer) return;
 
   LONG dsVolume;
-  if (volume <= 0) {
+  if (volume <= 0 || muted()) {
     dsVolume = DSBVOLUME_MIN;
   } else if (volume >= 32768) {
     dsVolume = DSBVOLUME_MAX;

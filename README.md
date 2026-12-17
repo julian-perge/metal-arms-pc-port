@@ -240,9 +240,13 @@ log lines of `MA_POS_TRACE`, `MA_GROUND_TRACE` and `MA_SOUND_PEAKS` to the
 frame rate, the slide and the jump height, and the sound peaks, for the
 `log-measure` command.
 
-On Windows, `MA_NO_XINPUT=1` makes DirectInput read an Xbox pad too.
+On Windows, `MA_NO_XINPUT=1` makes DirectInput read an Xbox pad too, and with
+`MA_NO_FOCUS=1` the game window takes neither the keyboard nor the mouse from the
+program that you use, and what you type there does not reach the game.
+`tools/windows_drive.py` sets `MA_NO_FOCUS=1` and `MA_MUTE=1`. For a test that
+needs real keys, start it with `MA_NO_FOCUS=0`.
 
-The Windows build reads the same switches except `MA_MUTE` and `MA_SOUND_OUT`,
+The Windows build reads the same switches except `MA_SOUND_OUT`,
 so a test run on Windows can drive the game and read its frames and its log in
 the same way. On Windows, `MA_SOUND_PEAKS` logs no line for the output mix.
 Two differences on Windows: `MA_VIRTUAL_PAD` adds no gamepad device, because
