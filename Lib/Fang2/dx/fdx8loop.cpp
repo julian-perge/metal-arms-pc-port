@@ -774,6 +774,10 @@ BOOL CGameThread::_ExecOneLoop( void ) {
 
 			ffile_Work();
 			faudio_Work();
+			if( fpadio_IsInstalled() ) {
+				fforce_Work();
+				fpadio_ApplyAllForcefeedbacks();
+			}
 
 			f32 fLimitSecs = _FrameSecsLimit();
 			if( fLimitSecs > 0.0f ) {
