@@ -3142,6 +3142,9 @@ cell AMX_NATIVE_CALL CMAST_BTIWrapper::BTI_InitBTI( AMX *pAMX, cell *aParams )
 			return((cell) 0 );
 		}
 		pBotTalk->SetTalkReason(TALKACTIVITY2_AMBIENT);
+		if( FAudio_bDuckInTalks ) {
+			pBotTalk->DuckAudioWhenPlaying( TRUE );
+		}
 	}
 	else
 	{

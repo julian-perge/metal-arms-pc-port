@@ -68,6 +68,8 @@
 #define _LEVEL_MUSIC_FADE_RATE		( 0.4f )	// rate at which music fades in units per second
 #define _LEVEL_MUSIC_RAMP_RATE		( 0.4f )	// rate at which music ramps in units per second
 #define _LEVEL_AUDIO_DUCK_TIME      ( 1.0f )	// how long it takes to achieve target duck volume levels
+#define _LEVEL_TALK_DUCK_TIME       ( 0.6f )
+#define _LEVEL_TALK_UNDUCK_TIME     ( 2.0f )
 #define _MAX_STREAM_FILENAME		16
 #define _DEFAULT_STARTING_FADE_SECS ( 0.5f )
 #define _DEFAULT_ENDING_FADE_SECS	( 0.5f )
@@ -211,6 +213,7 @@ typedef struct {
 typedef struct {
 	s32 nDuckCount;
 	f32 fDuckVolume;
+	f32 fEffectsVolume;
 } _LevelDuckData_t;
 
 typedef struct {
@@ -1395,6 +1398,8 @@ static void _LoadBotTalkData( void );
 static void _LoadCollectableOverrideCSV( void );
 static void _InitAndPlayFirstMusic( void );
 static void _MusicWork( void );
+static void _ResetDuck( void );
+static void _DuckWork( void );
 static void _StopStream( _Stream_e nStreamIndex );
 BOOL		_level_IsPlaying (_Stream_e eWhichStream);
 //////////////////////////////////////
@@ -1758,8 +1763,7 @@ BOOL level_Load( cchar *pszLevelTitle, BOOL bShowLoadingScreen, cwchar *pwszLoad
 		}
 
 		//set up the audio ducking variables here.
-		_LDData.fDuckVolume = 1.0f;
-		_LDData.nDuckCount = 0;
+		_ResetDuck();
 
 	loadingscreen_Update("Initializing and playing music");
 		_InitAndPlayFirstMusic();
@@ -1877,6 +1881,7 @@ BOOL level_LoadGenericLevel( cchar *pszWorldResName ) {
 		goto _LevelLoadError;
 	}
 
+	_ResetDuck();
 	_InitAndPlayFirstMusic();
 	
 	// Success...
@@ -1928,6 +1933,7 @@ void level_Unload( void ) {
 		//stop any sounds that might still be playing.
 		//CFAudioEmitter::DestroyAll();  //Currently problematic
 		level_StopAllStreams();
+		_ResetDuck();
 		Level_hStreamingAudioTable = FGAMEDATA_INVALID_TABLE_HANDLE;
 		Level_hInventoryTable = FGAMEDATA_INVALID_TABLE_HANDLE;
 		Level_nNumStreamingAudioEntries = 0;
@@ -1968,6 +1974,7 @@ void level_Work( void ) {
 		}
 
 		_MusicWork();		
+		_DuckWork();
 	}
 }
 
@@ -2475,6 +2482,7 @@ void level_CheckpointRestore( void ) {
 
 	//restore the music info data...
 	CFCheckPoint::LoadData( (void*) &_LMData, sizeof( _LevelMusicData_t ) );
+	level_FadeMusicVolume( _LDData.fDuckVolume, _LEVEL_AUDIO_DUCK_TIME );
 
 	//restore the stream info
 	for( i=0; i < _STREAM_COUNT; i++ ) {
@@ -2803,19 +2811,39 @@ void level_DuckAudio( f32 fDuckVol/*= LEVEL_DEFAULT_DUCK_VOLUME*/ ) {
 
 	if( fDuckVol != _LDData.fDuckVolume ) {
 		_LDData.fDuckVolume = fDuckVol;
-		level_FadeMusicVolume( _LDData.fDuckVolume, _LEVEL_AUDIO_DUCK_TIME );
-		CFAudioEmitter::DuckAll( _LDData.fDuckVolume );
+		level_FadeMusicVolume( _LDData.fDuckVolume, FAudio_bDuckInTalks ? _LEVEL_TALK_DUCK_TIME : _LEVEL_AUDIO_DUCK_TIME );
 	}
 }
 
 void level_UnduckAudio( void ) {
-	FASSERT( _LDData.nDuckCount > 0 );
+	if( _LDData.nDuckCount <= 0 ) {
+		return;
+	}
 	_LDData.nDuckCount--;
 	if( _LDData.nDuckCount == 0 ) {
 		_LDData.fDuckVolume = 1.0f;
-		level_FadeMusicVolume( _LDData.fDuckVolume, _LEVEL_AUDIO_DUCK_TIME );
-		CFAudioEmitter::DuckAll( _LDData.fDuckVolume );
+		level_FadeMusicVolume( _LDData.fDuckVolume, FAudio_bDuckInTalks ? _LEVEL_TALK_UNDUCK_TIME : _LEVEL_AUDIO_DUCK_TIME );
 	}
+}
+
+static void _ResetDuck( void ) {
+	_LDData.nDuckCount = 0;
+	_LDData.fDuckVolume = 1.0f;
+	_LDData.fEffectsVolume = 1.0f;
+	CFAudioEmitter::DuckAll( 1.0f );
+}
+
+static void _DuckWork( void ) {
+	if( !FAudio_bDuckInTalks ) {
+		_LDData.fEffectsVolume = _LDData.fDuckVolume;
+	} else if( _LDData.fEffectsVolume > _LDData.fDuckVolume ) {
+		_LDData.fEffectsVolume *= powf( LEVEL_DEFAULT_DUCK_VOLUME, FLoop_fRealPreviousLoopSecs / _LEVEL_TALK_DUCK_TIME );
+		FMATH_CLAMPMIN( _LDData.fEffectsVolume, _LDData.fDuckVolume );
+	} else if( _LDData.fEffectsVolume < _LDData.fDuckVolume ) {
+		_LDData.fEffectsVolume /= powf( LEVEL_DEFAULT_DUCK_VOLUME, FLoop_fRealPreviousLoopSecs / _LEVEL_TALK_UNDUCK_TIME );
+		FMATH_CLAMPMAX( _LDData.fEffectsVolume, _LDData.fDuckVolume );
+	}
+	CFAudioEmitter::DuckAll( _LDData.fEffectsVolume );
 }
 
 static void _StopStream( _Stream_e nStreamIndex ) {

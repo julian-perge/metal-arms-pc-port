@@ -51,6 +51,7 @@
 //     ear-tuned approximation, not the retail value.
 extern f32 FAudio_f2DVolumeScale;
 extern f32 FAudio_fMinDistanceFraction;
+extern BOOL FAudio_bDuckInTalks;
 
 #define FAUDIO_DEFAULT_2D_VOLUME_SCALE			( 0.4f )
 #define FAUDIO_DEFAULT_MIN_DISTANCE_FRACTION	( 0.2f )

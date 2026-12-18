@@ -762,6 +762,7 @@ static void _LoadConfig( void )
 		if( fMin > 1.0f )  { fMin = 1.0f; }
 		FAudio_f2DVolumeScale       = f2D;
 		FAudio_fMinDistanceFraction = fMin;
+		FAudio_bDuckInTalks         = oSettings.ReadCustomInt( "Audio", "DuckInTalks", 0 ) ? TRUE : FALSE;
 	}
 
 	// [Input] Backend. Default SDL3 (the OpenCE-style cross-platform path);
@@ -851,6 +852,7 @@ static void _SaveConfig( void )
 	}
 	oSettings.WriteCustomFloat( "Audio", "Volume2D", FAudio_f2DVolumeScale );
 	oSettings.WriteCustomFloat( "Audio", "MinDistanceFraction", FAudio_fMinDistanceFraction );
+	oSettings.WriteCustomInt( "Audio", "DuckInTalks", FAudio_bDuckInTalks ? 1 : 0 );
 	oSettings.WriteCustomString( "Input", "Backend", _InputBackendName( _eInputBackend ) );
 }
 

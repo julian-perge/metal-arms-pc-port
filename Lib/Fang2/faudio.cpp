@@ -26,6 +26,7 @@
 // on every SetVolume and every radius change.
 f32 FAudio_f2DVolumeScale       = FAUDIO_DEFAULT_2D_VOLUME_SCALE;
 f32 FAudio_fMinDistanceFraction = FAUDIO_DEFAULT_MIN_DISTANCE_FRACTION;
+BOOL FAudio_bDuckInTalks        = FALSE;
 
 
 f32 faudio_SetSfxMasterVol( f32 fNewVol ) {
