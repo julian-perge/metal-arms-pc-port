@@ -616,6 +616,7 @@ int CGameThread::Run() {
 	MSG Msg;
 	BOOL bCallGameloop = TRUE;
 	static u32 _nSpins = 0;
+	static u32 _nLoops = 0;
 
 	DEVPRINTF( "CGameThread::Run: entered\n" );
 
@@ -640,7 +641,10 @@ int CGameThread::Run() {
 		} else {
 			// No message waiting. Execute one game loop...
 
-			DEVPRINTF( "CGameThread::Run: queue empty, running one loop.\n" );
+			if( _nLoops < 5 || (_nLoops % 2000) == 0 ) {
+				DEVPRINTF( "CGameThread::Run: queue empty, running loop %u.\n", (unsigned)_nLoops );
+			}
+			_nLoops++;
 			if( bCallGameloop ) {
 				bCallGameloop = _ExecOneLoop();
 			}
