@@ -2670,7 +2670,7 @@ BOOL game_InitLocalizedResources( void ) {
 	fang_MemZero( &oAudioInit, sizeof( oAudioInit ) );
 
 	oAudioInit.uMaxListeners      = MAX_PLAYERS;
-	oAudioInit.uMaxEmitters       = 80;
+	oAudioInit.uMaxEmitters       = 90;
 	oAudioInit.uMaxStreams        = 2;
 	oAudioInit.uMaxBanks          = 24;
 	oAudioInit.uMaxPriorityLevels = 1;
