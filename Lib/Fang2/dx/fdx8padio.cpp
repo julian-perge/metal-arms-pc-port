@@ -546,17 +546,21 @@ static FINLINE void _RenormalizeStickSquareXB( f32 &rfX, f32 &rfY ) {
 // given a synthetic device instead, whose samples are read straight from the
 // keyboard, so fpad, gamepad and every consumer downstream run unchanged.
 //
+static BOOL _bIgnoreTab = FALSE;
+
 static BOOL _KeyDown( int nVK ) {
+	if( ( VK_TAB == nVK ) && _bIgnoreTab ) {
+		return FALSE;
+	}
 	return ( 0 != ( GetAsyncKeyState( nVK ) & 0x8000 ) );
 }
 
 // Mouse wheel -> weapon cycle pulse (phase 1). fdx8vid.cpp accumulates the
-// wheel notches; the synthetic device turns them into a short press of
+// wheel notches; _WheelSample turns them into a short press of
 // SELECT_PRIMARY (scroll) or SELECT_SECONDARY (Q held + scroll, decision D6).
-// The press is held for _WHEEL_PULSE_MS so fpad's once-per-frame latch
-// sampling always sees the edge no matter where in the frame it lands; the
-// nonzero guard on the deadlines keeps GetTickCount's 49-day wrap from
+// The nonzero guard on the deadlines keeps GetTickCount's 49-day wrap from
 // looking like an active pulse.
+BOOL FPadio_bWheelSelectsWeapon = FALSE;
 static LONG _nWheelPulsePrimaryUntil   = 0;
 static LONG _nWheelPulseSecondaryUntil = 0;
 #define _WHEEL_PULSE_MS 60
@@ -598,6 +602,12 @@ static void _KeyboardSyntheticSample( FPadio_Sample_t *poSample )
 
 	fang_MemZero( paf, sizeof( poSample->afInputValues ) );
 	poSample->bValid = TRUE;
+
+	if( !( GetAsyncKeyState( VK_TAB ) & 0x8000 ) ) {
+		_bIgnoreTab = FALSE;
+	} else if( !fdx8vid_HaveFocus() || _KeyDown( VK_MENU ) || _KeyDown( VK_LWIN ) || _KeyDown( VK_RWIN ) ) {
+		_bIgnoreTab = TRUE;
+	}
 
 	//// Focus gate: the keyboard is global (GetAsyncKeyState reads the state of
 	//// the physical keyboard no matter which window owns it), so without this
@@ -686,26 +696,36 @@ static void _KeyboardSyntheticSample( FPadio_Sample_t *poSample )
 	paf[ FPADIO_INPUT_XB_ABUTTON_WHITE      - 1 ] = _KeyBound( FPADIO_INPUT_XB_ABUTTON_WHITE, 'C' ) ? 1.0f : 0.0f;
 	paf[ FPADIO_INPUT_XB_DBUTTON_STICK_LEFT - 1 ] = _KeyBound( FPADIO_INPUT_XB_DBUTTON_STICK_LEFT,  VK_LMENU ) ? 1.0f : 0.0f; // LS: crouch
 	paf[ FPADIO_INPUT_XB_DBUTTON_STICK_RIGHT- 1 ] = _KeyBound( FPADIO_INPUT_XB_DBUTTON_STICK_RIGHT, 'R' )      ? 1.0f : 0.0f; // RS: melee
+}
 
-	//// Mouse wheel weapon cycling (phase 1): scroll = primary, the secondary
-	//// select key + scroll = secondary (decision D6 -- the key follows the
-	//// [KEYMAP] override). Applied last so a pulse wins over a held key.
-	//
-	{
-		LONG nNotch = fdx8vid_ConsumeMouseWheel();
-		if( 0 != nNotch ) {
-			if( _KeyBound( FPADIO_INPUT_CROSS_LEFT, 'Q' ) ) {
-				_nWheelPulseSecondaryUntil = (LONG)GetTickCount() + _WHEEL_PULSE_MS;
-			} else {
-				_nWheelPulsePrimaryUntil = (LONG)GetTickCount() + _WHEEL_PULSE_MS;
-			}
+//// Mouse wheel weapon cycling (phase 1): scroll = primary, the secondary
+//// select key + scroll = secondary (decision D6 -- the key follows the
+//// [KEYMAP] override).
+//
+static void _WheelSample( FPadio_Sample_t *poSample )
+{
+	static BOOL _bSelectedLastFrame = FALSE;
+	f32 *paf = poSample->afInputValues;
+	const LONG nNotch = fdx8vid_ConsumeMouseWheel();
+	const BOOL bSelects = FPadio_bWheelSelectsWeapon && fdx8vid_HaveFocus() && ( 0.0f == paf[ FPADIO_INPUT_START - 1 ] );
+
+	if( !bSelects ) {
+		_nWheelPulsePrimaryUntil   = 0;
+		_nWheelPulseSecondaryUntil = 0;
+	} else if( _bSelectedLastFrame && ( 0 != nNotch ) ) {
+		if( _KeyBound( FPADIO_INPUT_CROSS_LEFT, 'Q' ) ) {
+			_nWheelPulseSecondaryUntil = (LONG)GetTickCount() + _WHEEL_PULSE_MS;
+		} else {
+			_nWheelPulsePrimaryUntil = (LONG)GetTickCount() + _WHEEL_PULSE_MS;
 		}
-		if( ( 0 != _nWheelPulsePrimaryUntil ) && ( (LONG)( GetTickCount() - (DWORD)_nWheelPulsePrimaryUntil ) < 0 ) ) {
-			paf[ FPADIO_INPUT_CROSS_RIGHT - 1 ] = 1.0f;
-		}
-		if( ( 0 != _nWheelPulseSecondaryUntil ) && ( (LONG)( GetTickCount() - (DWORD)_nWheelPulseSecondaryUntil ) < 0 ) ) {
-			paf[ FPADIO_INPUT_CROSS_LEFT - 1 ] = 1.0f;
-		}
+	}
+	_bSelectedLastFrame = bSelects;
+
+	if( ( 0 != _nWheelPulsePrimaryUntil ) && ( (LONG)( GetTickCount() - (DWORD)_nWheelPulsePrimaryUntil ) < 0 ) ) {
+		paf[ FPADIO_INPUT_CROSS_RIGHT - 1 ] = 1.0f;
+	}
+	if( ( 0 != _nWheelPulseSecondaryUntil ) && ( (LONG)( GetTickCount() - (DWORD)_nWheelPulseSecondaryUntil ) < 0 ) ) {
+		paf[ FPADIO_INPUT_CROSS_LEFT - 1 ] = 1.0f;
 	}
 }
 
@@ -2288,6 +2308,10 @@ void fpadio_GetSamples( u32 *puValidSamples, FPadio_Sample_t ***ppapaoSamples )
 	_papaoCurrentSamples = ( _papaoSamplesA == _papaoCurrentSamples ) ? _papaoSamplesB : _papaoSamplesA;
 
 	ReleaseMutex( _hSamplesAndDevicesMutex );
+
+	if( *puValidSamples ) {
+		_WheelSample( &( ( *ppapaoSamples )[ 0 ][ *puValidSamples - 1 ] ) );
+	}
 
 } // fpadio_GetSamples
 

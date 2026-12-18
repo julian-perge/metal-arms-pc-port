@@ -436,6 +436,7 @@ public:
 	BOOL IsDrawEnabled();
 	void SetWSEnable(BOOL bEnabled) { m_bWSEnabled = bEnabled; }
 	FINLINE BOOL IsWSEnabled( void ) const { return m_bWSEnabled; }
+	FINLINE HudMode_e GetHudMode( void ) const { return m_eCurHudMode; }
 
 	void SetHudMode(HudMode_e eHudMode);
 	void SetRedTint(BOOL bRedTint);

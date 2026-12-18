@@ -71,6 +71,7 @@ static FPadio_Sample_t *_apaoSamplesB[ FPADIO_MAX_DEVICES ];
 static FPadio_Sample_t **_papaoCurrentSamples;
 
 // Keyboard device.
+BOOL FPadio_bWheelSelectsWeapon = FALSE;
 static LONG _nWheelPulsePrimaryUntil   = 0;
 static LONG _nWheelPulseSecondaryUntil = 0;
 static BOOL _bChargeModifierLatch = FALSE;
@@ -253,25 +254,34 @@ static void _KeyboardSyntheticSample( FPadio_Sample_t *poSample )
 	paf[ FPADIO_INPUT_XB_ABUTTON_WHITE      - 1 ] = _KeyBound( FPADIO_INPUT_XB_ABUTTON_WHITE, 'C' ) ? 1.0f : 0.0f;
 	paf[ FPADIO_INPUT_XB_DBUTTON_STICK_LEFT - 1 ] = _KeyBound( FPADIO_INPUT_XB_DBUTTON_STICK_LEFT,  VK_LMENU ) ? 1.0f : 0.0f;
 	paf[ FPADIO_INPUT_XB_DBUTTON_STICK_RIGHT- 1 ] = _KeyBound( FPADIO_INPUT_XB_DBUTTON_STICK_RIGHT, 'R' )      ? 1.0f : 0.0f;
+}
 
-	// A wheel notch becomes a button press of _WHEEL_PULSE_MS, because the wheel has no held
-	// state and fpad needs to see the button down in at least one sample. A deadline of zero
-	// means that no pulse is active.
-	{
-		LONG nNotch = fdx8vid_ConsumeMouseWheel();
-		if( 0 != nNotch ) {
-			if( _KeyBound( FPADIO_INPUT_CROSS_LEFT, 'Q' ) ) {
-				_nWheelPulseSecondaryUntil = (LONG)GetTickCount() + _WHEEL_PULSE_MS;
-			} else {
-				_nWheelPulsePrimaryUntil = (LONG)GetTickCount() + _WHEEL_PULSE_MS;
-			}
+// A wheel notch becomes a button press of _WHEEL_PULSE_MS, because the wheel has no held state.
+// A deadline of zero means that no pulse is active.
+static void _WheelSample( FPadio_Sample_t *poSample )
+{
+	static BOOL _bSelectedLastFrame = FALSE;
+	f32 *paf = poSample->afInputValues;
+	const LONG nNotch = fdx8vid_ConsumeMouseWheel();
+	const BOOL bSelects = FPadio_bWheelSelectsWeapon && fdx8vid_HaveFocus() && ( 0.0f == paf[ FPADIO_INPUT_START - 1 ] );
+
+	if( !bSelects ) {
+		_nWheelPulsePrimaryUntil   = 0;
+		_nWheelPulseSecondaryUntil = 0;
+	} else if( _bSelectedLastFrame && ( 0 != nNotch ) ) {
+		if( _KeyBound( FPADIO_INPUT_CROSS_LEFT, 'Q' ) ) {
+			_nWheelPulseSecondaryUntil = (LONG)GetTickCount() + _WHEEL_PULSE_MS;
+		} else {
+			_nWheelPulsePrimaryUntil = (LONG)GetTickCount() + _WHEEL_PULSE_MS;
 		}
-		if( ( 0 != _nWheelPulsePrimaryUntil ) && ( (LONG)( GetTickCount() - (DWORD)_nWheelPulsePrimaryUntil ) < 0 ) ) {
-			paf[ FPADIO_INPUT_CROSS_RIGHT - 1 ] = 1.0f;
-		}
-		if( ( 0 != _nWheelPulseSecondaryUntil ) && ( (LONG)( GetTickCount() - (DWORD)_nWheelPulseSecondaryUntil ) < 0 ) ) {
-			paf[ FPADIO_INPUT_CROSS_LEFT - 1 ] = 1.0f;
-		}
+	}
+	_bSelectedLastFrame = bSelects;
+
+	if( ( 0 != _nWheelPulsePrimaryUntil ) && ( (LONG)( GetTickCount() - (DWORD)_nWheelPulsePrimaryUntil ) < 0 ) ) {
+		paf[ FPADIO_INPUT_CROSS_RIGHT - 1 ] = 1.0f;
+	}
+	if( ( 0 != _nWheelPulseSecondaryUntil ) && ( (LONG)( GetTickCount() - (DWORD)_nWheelPulseSecondaryUntil ) < 0 ) ) {
+		paf[ FPADIO_INPUT_CROSS_LEFT - 1 ] = 1.0f;
 	}
 }
 
@@ -972,6 +982,7 @@ void fpadio_GetSamples( u32 *puValidSamples, FPadio_Sample_t ***ppapaoSamples )
 	if( FPadio_pfnOverlaySample ) {
 		FPadio_pfnOverlaySample( &( _papaoCurrentSamples[ 0 ][ 0 ] ) );
 	}
+	_WheelSample( &( _papaoCurrentSamples[ 0 ][ 0 ] ) );
 
 	*puValidSamples = _SAMPLES_PER_BUFFER;
 	*ppapaoSamples = _papaoCurrentSamples;

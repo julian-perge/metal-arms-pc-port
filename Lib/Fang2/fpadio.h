@@ -205,6 +205,8 @@ extern BOOL fpadio_IsInstalled( void );
 // the d-pad are fixed. Call before the game loop starts.
 extern void fpadio_SetSynthKeyOverrides( const u32 *pauVKPerInput );
 
+extern BOOL FPadio_bWheelSelectsWeapon;
+
 // [RUMBLE] (INPUT_MODERNIZATION phase 4, decision D6): unit vibration on the
 // two motors (coarse = low/left, fine = high/right). Declared for every
 // platform because fxbforce.cpp's envelope system is platform-independent and

@@ -202,8 +202,9 @@ cropped the top and bottom instead.
   square-stick response, analog triggers). `Backend=XInput` and
   `Backend=DirectInput` keep the pre-SDL Windows stack selectable for A/B
   testing and very old setups; `Auto` restores the R158-R165 auto-detect.
-  Layout matches the retail Xbox pad (stick move/look, triggers fire/aim,
-  Black/White quick-select, etc.). Rumble is supported per slot on the SDL
+  Layout matches the retail Xbox pad (sticks move/look, triggers fire/aim,
+  RB or a click of the right stick for melee, LB for the tether, B goes back
+  in the menus). Rumble is supported per slot on the SDL
   path (`SDL_RumbleGamepad`; note Bluetooth Xbox pads often cannot rumble
   regardless of backend - use USB or the Xbox Wireless Adapter).
 - **Keyboard and mouse:** gameplay reads the same action layer, with mouse

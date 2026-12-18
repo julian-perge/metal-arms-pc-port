@@ -1766,7 +1766,7 @@ static BOOL _RunGame( void )
 	GameloopParms.nMaxSoundMgrSounds		= GAMELOOP_DEFAULT_MAX_SOUNDS;
 	GameloopParms.bPlayerDeath			= TRUE;
 	GameloopParms.bDebugAI				= FALSE;
-	GameloopParms.nPlatform				= GAMELOOP_PLATFORM_GC;
+	GameloopParms.nPlatform				= GAMELOOP_PLATFORM_XB;
 	GameloopParms.pszInputFilename		= _szLevelFile;
 	GameloopParms.pszScreenShotDir		= _szScreenshotDir;
 	GameloopParms.BGColorRGB				= NULL;

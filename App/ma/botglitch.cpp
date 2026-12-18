@@ -37,7 +37,6 @@
 #include "ProTrack.h"
 #include "fsndfx.h"
 #include "RoboBuddy.h"
-#include "gameloop.h"	// PC port: Gameloop_bRetailMode
 #include "meshentity.h"
 #include "Ai/AIEnviro.h"	//for AI sounds
 #include "Ai/AIGameUtils.h"	// for autils_DebugTrackRay
@@ -1117,6 +1116,7 @@ void CBotGlitch::ClassHierarchyWork() {
 	if( !IsPlayerOutOfBody() ) {
 		if( RespawnEffects_GetRemainingTime() == 0.0f ) {
 			ParseControls();
+			_SelectTether();
 		} else {
 			ZeroControls();
 			m_Antenna.SetPos();
@@ -1127,37 +1127,6 @@ void CBotGlitch::ClassHierarchyWork() {
 		_StartGSlap();
 	}
 			
-#if !FANG_PRODUCTION_BUILD
-	// Temp stuff...
-	if( m_nPossessionPlayerIndex >= 0 && !Gameloop_bRetailMode ) {	// PC port: dev cheat, not in retail mode
-		u32 nPortNum = Player_aPlayer[m_nPossessionPlayerIndex].m_nControllerIndex;
-
-		// No more turbo
-		//if( (Gamepad_aapSample[nPortNum][GAMEPAD_MAIN_TURBO]->uLatches & (FPAD_LATCH_CHANGED | FPAD_LATCH_ON)) == (FPAD_LATCH_CHANGED | FPAD_LATCH_ON) ) {
-		//	// Apply a turbo boost...
-		//	if( !IsImmobileOrPending() ) {
-		//		ApplyVelocityImpulse_MS( CFVec3A( 0.0f, 0.0f, 150.0f ) );
-		//	}
-		//}
-		if( (Gamepad_aapSample[nPortNum][GAMEPAD_MAIN_UP_EUK]->uLatches & (FPAD_LATCH_CHANGED | FPAD_LATCH_ON)) == (FPAD_LATCH_CHANGED | FPAD_LATCH_ON) ) {
-			// Apply an EUK upgrade...
-			u32  nMaxUpgradeLevel;
-
-			if( m_apWeapon[0]->GetItemInst() ) {
-				nMaxUpgradeLevel = FMATH_MIN( m_apWeapon[0]->GetMaxUpgradeLevel(), m_apWeapon[0]->GetItemInst()->HighestUpgradeAvailable() );
-			} else {
-				nMaxUpgradeLevel = m_apWeapon[0]->GetMaxUpgradeLevel();
-			}
-
-			if( m_apWeapon[0]->GetUpgradeLevel() >= nMaxUpgradeLevel ) {
-				m_apWeapon[0]->SetUpgradeLevel( 0 );
-			} else {
-				m_apWeapon[0]->UpgradeWeapon();
-			}
-		}
-	}
-#endif
-
 	// Save a copy of the previous frame's info...
 	m_MountPrevPos_WS = m_MountPos_WS;
 	m_nPrevState = m_nState;
@@ -6164,6 +6133,34 @@ void CBotGlitch::_HandleMeleeAttack( void ) {
 #endif
 }
 
+
+// The white button puts the tether in hand when the player owns one (XBE 0x00059780).
+void CBotGlitch::_SelectTether( void ) {
+	if( m_nPossessionPlayerIndex < 0 ) {
+		return;
+	}
+
+	const CHud2 *pHud = CHud2::GetHudForPlayer( m_nPossessionPlayerIndex );
+	if( !pHud->IsWSEnabled() || pHud->GetHudMode() != HUDMODE_GLITCH ) {
+		return;
+	}
+
+	u32 nPortNum = Player_aPlayer[m_nPossessionPlayerIndex].m_nControllerIndex;
+	if( !(Gamepad_aapSample[nPortNum][GAMEPAD_MAIN_UP_EUK]->uLatches & GAMEPAD_BUTTON_1ST_PRESS_MASK) ) {
+		return;
+	}
+
+	CItemInst *pTether = m_pInventory->IsWeaponInInventory( "Tether L3", TRUE );
+	if( !pTether ) {
+		pTether = m_pInventory->IsWeaponInInventory( "Tether L2", TRUE );
+	}
+	if( !pTether ) {
+		pTether = m_pInventory->IsWeaponInInventory( "Tether L1", TRUE );
+	}
+	if( pTether ) {
+		m_pInventory->SetCurWeapon( INV_INDEX_PRIMARY, pTether, FALSE, TRUE );
+	}
+}
 
 void CBotGlitch::_StartGSlap( void ) {
 	AbortReloadImmediately();
