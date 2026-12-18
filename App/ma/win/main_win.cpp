@@ -1577,7 +1577,11 @@ static BOOL _ShowStartupDialog( void )
 
 static void _GameloopExitFunction( void )
 {
+#if defined(__APPLE__) || defined(MA_LINUX)
 	gameloop_End();
+#else
+	PostQuitMessage( 0 );
+#endif
 }
 
 static void _GameloopMinimizeFunction( void )
