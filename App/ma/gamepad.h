@@ -104,6 +104,7 @@ extern u32 Gamepad_nPortOnlineMask;		// Set bits indicate ports that have contro
 extern FPad_Sample_t *Gamepad_aapSample[GAMEPAD_MAX_PORT_COUNT+1][GAMEPAD_MAX_ACTIONS];
 extern u32 Gamepad_nDebugPortIndex;// what controller port should we look at for debug features
 extern f32 Gamepad_fMouseSensitivity;	// [Mouse] Sensitivity in ma_win.ini: scales mouse-look deltas only (1.0 = default)
+extern f32 Gamepad_fTurnBoost;
 
 extern BOOL gamepad_InitSystem( void );
 extern void gamepad_UninitSystem( void );

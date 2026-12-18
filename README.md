@@ -171,6 +171,7 @@ supported source yet (see Known gaps).
 | `[Video]` | `FrameRateCap` | 60 | Frame-rate ceiling while the frame governor is off: the game logic was authored for the Xbox's 60 fps, so that is the default; `0` = uncapped |
 | `[Audio]` | `Volume2D`, `MinDistanceFraction` | engine defaults | Speech/UI volume and 3D sound falloff start |
 | `[Input]` | `Backend` | `SDL` | Controller path: `SDL` (SDL3 gamepad layer, the default), `XInput`, `DirectInput` (the pre-SDL Windows stack, kept for A/B testing and very old setups), or `Auto` (the R158-R165 auto-detect). `SDL3.dll` is imported at startup no matter which backend runs |
+| `[Input]` | `TurnBoost` | 1.0 | Extra turn speed when the right stick is pushed all the way to the side: `1` = as on the Xbox, `0.5` = half, `0` = none |
 | `[Mouse]` | `Sensitivity` | 1.0 | Mouse-look scale |
 | `[KEYMAP]` | `Jump`, `SelectPrimary`, `SelectSecondary`, `Action`, `Start`, `Back`, `Fire`, `Aim`, `Black`, `White`, `Crouch`, `Melee` | default bindings | Keyboard overrides for the pad action layer; buttons only (WASD / IJKL / arrows are fixed), unknown key names fall back to the default |
 | `[Paths]` | `MasterFile`, `Level`, `ScreenshotDir`, `ModRoot` | auto | Advanced; `MasterFile` is normally not needed. `ModRoot` forces one profile for testing |

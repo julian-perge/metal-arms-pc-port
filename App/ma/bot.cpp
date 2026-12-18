@@ -3331,7 +3331,12 @@ void CBot::HandleYawMovement( void ) {
 							fBaseRevsPerSec = fmath_Div( fAbsControlsRotateCW * fAbsControlsRotateCW * fAbsControlsRotateCW, m_pBotInfo_MountAim->fMountYawUnitIntoControlOverdriveThresh ) * m_pBotInfo_MountAim->fMountYawBaseRevsPerSec;
 						}
 
-						fYawRevsPerSec_WS = fBaseRevsPerSec + m_fYawUnitOverdrive*m_pBotInfo_MountAim->fMountYawOverdriveRevsPerSec;
+						f32 fOverdriveRevsPerSec = m_fYawUnitOverdrive*m_pBotInfo_MountAim->fMountYawOverdriveRevsPerSec;
+						if( m_nPossessionPlayerIndex >= 0 ) {
+							fOverdriveRevsPerSec *= Gamepad_fTurnBoost;
+						}
+
+						fYawRevsPerSec_WS = fBaseRevsPerSec + fOverdriveRevsPerSec;
 
 						if( m_nPossessionPlayerIndex >= 0 ) {
 							fYawRevsPerSec_WS *= Player_aPlayer[m_nPossessionPlayerIndex].ComputeLookSensitivityMultiplier();
