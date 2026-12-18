@@ -43,6 +43,7 @@ typedef struct {
 static BOOL _bInitialized = FALSE;
 static BOOL _bStarted;
 static BOOL _bAllowEarlyTermination;
+static f32 _fSecsPlayed;
 static BOOL _hCurrentCutscene;
 
 //controller Mappings
@@ -153,6 +154,7 @@ BOOL cutscene_Start( cutscene_Handle_t hCutscene, f32 fNormalizedVolume ){
 		//game loop while we play the movies
 
 		pCutsceneStruct->uNumTimesPlayed++;
+		_fSecsPlayed = 0.0f;
 
 		//first, save off the previous loop handlers so we can restore them
 		//at movie termination time.
@@ -229,7 +231,14 @@ static BOOL _Work( void ) {
 		bTerminateCutscene = TRUE;
 	}
 
-	if( _bAllowEarlyTermination ) {
+	if( Game_bSkipCutscenes ) {
+		gamepad_Sample();
+		_fSecsPlayed += FLoop_fRealPreviousLoopSecs;
+
+		if( gamepad_TakeSkipPress( CPlayer::m_pCurrent->m_nControllerIndex, _fSecsPlayed ) ) {
+			bTerminateCutscene = TRUE;
+		}
+	} else if( _bAllowEarlyTermination ) {
 		//query the controller here for early termination issues...
 		gamepad_Sample();
 

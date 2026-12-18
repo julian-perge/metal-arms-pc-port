@@ -113,6 +113,7 @@ extern void gamepad_Sample( void );
 extern GamepadMap_e gamepad_SetMapping( u32 nPortIndex, GamepadMap_e nMap );
 extern GamepadMap_e gamepad_GetMapping( u32 nPortIndex );
 extern void gamepad_ZeroControllerValues( void );
+extern BOOL gamepad_TakeSkipPress( u32 nPortIndex, f32 fSecsPlayed );
 
 extern BOOL gamepad_AxisSlider( f32 &rfNewValue,		// if TRUE is returned, the new value is stored here
 							    f32 fLastValue,			// the last value returned (changes will be made from here)

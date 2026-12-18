@@ -169,6 +169,7 @@ supported source yet (see Known gaps).
 | `[Video]` | `MovieScaling` | `fit` | Bink frame scaler: `fit` (aspect-locked, pillars where needed), `fill`, `stretch` |
 | `[Video]` | `MSAA` | 0 | Multisample anti-aliasing: `0` off, or `2`/`4`/`8`/`16` samples; uses the highest level the driver reports at or below the request (also in the launcher) |
 | `[Video]` | `FrameRateCap` | 60 | Frame-rate ceiling while the frame governor is off: the game logic was authored for the Xbox's 60 fps, so that is the default; `0` = uncapped |
+| `[Video]` | `SkipCutscenes` | 0 | `1` = A or Start skips a movie or a cutscene also the first time, but not the moves that Spy vs Spy makes for the player. `0` = only after it has played once or in a replay of a level, as on the Xbox |
 | `[Audio]` | `Volume2D`, `MinDistanceFraction` | engine defaults | Speech/UI volume and 3D sound falloff start |
 | `[Input]` | `Backend` | `SDL` | Controller path: `SDL` (SDL3 gamepad layer, the default), `XInput`, `DirectInput` (the pre-SDL Windows stack, kept for A/B testing and very old setups), or `Auto` (the R158-R165 auto-detect). `SDL3.dll` is imported at startup no matter which backend runs |
 | `[Mouse]` | `Sensitivity` | 1.0 | Mouse-look scale |

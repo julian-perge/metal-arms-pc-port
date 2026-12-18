@@ -28,6 +28,8 @@
 #include "game.h"
 
 
+#define _MIN_SECS_BEFORE_SKIP	( 0.5f )
+
 u32 Gamepad_nPortOnlineMask;
 FPad_Sample_t *Gamepad_aapSample[GAMEPAD_MAX_PORT_COUNT+1][GAMEPAD_MAX_ACTIONS];
 static FPad_Sample_t _aNullDebugPortSamples[GAMEPAD_MAX_ACTIONS];	// PC port: see GAMEPAD_NULL_DEBUG_PORT
@@ -501,6 +503,21 @@ void gamepad_ZeroControllerValues( void ) {
 	FASSERT( _bSystemInitialized );
 
 	fpad_ZeroAllControllerSamples();
+}
+
+BOOL gamepad_TakeSkipPress( u32 nPortIndex, f32 fSecsPlayed ) {
+	const BOOL bMenuMap = ( gamepad_GetMapping( nPortIndex ) == GAMEPAD_MAP_MENU );
+	FPad_Sample_t *pA = Gamepad_aapSample[nPortIndex][bMenuMap ? GAMEPAD_MENU_ACCEPT : GAMEPAD_MAIN_JUMP];
+	FPad_Sample_t *pStart = Gamepad_aapSample[nPortIndex][bMenuMap ? GAMEPAD_MENU_START : GAMEPAD_MAIN_PAUSE];
+
+	if( fSecsPlayed < _MIN_SECS_BEFORE_SKIP || !( ( pA->uLatches | pStart->uLatches ) & GAMEPAD_BUTTON_1ST_PRESS_MASK ) ) {
+		return FALSE;
+	}
+
+	fpad_IgnoreUntilReleased( pA );
+	fpad_IgnoreUntilReleased( pStart );
+
+	return TRUE;
 }
 
 BOOL gamepad_AxisSlider( f32 &rfNewValue,			// if TRUE is returned, the new value is stored here

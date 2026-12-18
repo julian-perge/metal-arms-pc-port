@@ -121,7 +121,7 @@ void CZombieBossGame::_Work( void )
 				m_nState = _STATE_LOSE;
 				m_fTimer = 0.0f;
 				floop_SetTimeScale(0.5f);
-				game_BeginCutScene("");
+				game_BeginCutScene("", FALSE, !Game_bSkipCutscenes);
 				m_pMozer->SetNormHealth(0.0f);
 				m_pMozer->Die(FALSE,FALSE);
 			}

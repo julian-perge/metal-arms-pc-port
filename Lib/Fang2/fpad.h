@@ -76,6 +76,7 @@ extern BOOL fpad_IsInstalled( void );
 extern void fpad_Map( u32 uPadIndex, u32 uNumIDs, const FPadio_InputID_e *paeInputIDs, FPad_Sample_t **papoSamples );
 extern u32 fpad_UpdateSamples( void ); // returns mask of FPad_Port_e. MUST be called once per loop, and ONLY once per loop.
 extern void fpad_ZeroAllControllerSamples( void );
+extern void fpad_IgnoreUntilReleased( FPad_Sample_t *poSample );
 
 // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
 

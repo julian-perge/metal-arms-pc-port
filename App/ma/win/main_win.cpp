@@ -26,6 +26,7 @@
 #include "fdx8vid.h"
 
 #include "../gameloop.h"
+#include "../game.h"
 #include "../gamepad.h"	// Gamepad_fMouseSensitivity
 #include "faudio.h"		// FAudio_f2DVolumeScale, FAudio_fMinDistanceFraction
 #include "fpadio.h"		// fpadio_SetSynthKeyOverrides, FPADIO_INPUT_*
@@ -731,6 +732,7 @@ static void _LoadConfig( void )
 	// The game logic was tuned for the 60 fps of the Xbox, so that is the default.
 	_nFrameRateCap = oSettings.ReadCustomInt( "Video", "FrameRateCap", 60 );
 	if( _nFrameRateCap < 0 ) _nFrameRateCap = 0;
+	Game_bSkipCutscenes = oSettings.ReadCustomInt( "Video", "SkipCutscenes", 0 ) ? TRUE : FALSE;
 	_bLogFileEnabled = oSettings.ReadCustomInt( "Debug", "LogFile", _LOGFILE_DEFAULT ) ? TRUE : FALSE;
 	//R62: the R45-R61 invisibility-hunt probes are opt-in (see ma_winDlg.cpp).
 	FWin_bTEMPDebugProbes = oSettings.ReadCustomInt( "Debug", "TempProbes", 0 ) ? TRUE : FALSE;
