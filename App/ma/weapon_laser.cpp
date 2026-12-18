@@ -897,6 +897,7 @@ static void _SpawnTimedImpactParticle( FParticle_DefHandle_t hParticleDef,
 	Mtx.m_vPos = pImpact->ImpactPoint;
 
 	pEParticle->StartEmission( hParticleDef, fUnitIntensity, fSecs, TRUE );
+	pEParticle->EnableBurstSound( TRUE );
 	pEParticle->Relocate_RotXlatFromUnitMtx_WS_NewScale_WS( &Mtx, 1.0f, FALSE );
 }
 
