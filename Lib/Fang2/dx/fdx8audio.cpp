@@ -58,6 +58,7 @@ struct _Stream_t
 	LPDIRECTSOUNDBUFFER8 poDSBuffer;
 
 	f32	fVolume;
+	f32 fRetailVolume;
 	f32 fPanLeftRight;
 	f32 fFrequencyInHz;
 	f32 fFrequencyFactor;
@@ -307,6 +308,10 @@ static FLinkRoot_t _oRealEmittersListActive3D;
 // _ApplyRealEmittersChanges() for why the 1 foot default is wrong here.
 
 // (2D volume scale: FAudio_f2DVolumeScale, same story -- see faudio.h.)
+
+#define _RETAIL_VOLUME_SPEECH			( 0.64f )
+#define _RETAIL_VOLUME_TRANSMISSION		( 0.8f )
+#define _RETAIL_VOLUME_MUSIC			( 0.24f )
 
 static DS3DBUFFER _oDSEmitterAttributes;
 static DSBUFFERDESC _oBufferDescription;
@@ -3151,25 +3156,14 @@ void CFAudioEmitter::SetVolume( f32 fVolume )
 	FASSERT(flinklist_IsLinkInList(poVirtualEmitter->paoVirtualEmittersListActive, flinklist_GetLinkPointer(poVirtualEmitter->paoVirtualEmittersListActive, poVirtualEmitter)));
 #endif
 
-	// Hack to attenuate 2D sounds, which are much louder than 3D: a 2D buffer
-	// gets no DirectSound distance rolloff, so it plays at authored volume times
-	// master while a 3D one falls off with distance. Scaled on the caller's
-	// value here, before the change test below, so it never compounds however
-	// often SetVolume is called.
-	if( ! ( poVirtualEmitter->uProperties & _EMITTER_PROPERTIES_3D ) )
-	{
-		fVolume *= FAudio_f2DVolumeScale;
-	}
-	//
-	////
-
 	////
 	//
 	f32 fTemp = ( fVolume - poVirtualEmitter->fVolume );
 	BOOL bVolumeIncreased = ( fTemp >= 0.0f ) ? TRUE : FALSE;
 
 	fTemp = ( fTemp * fTemp );
-	if( ( ! ( ( _EMITTER_STATE_CHANGE_DUCKABLE | _EMITTER_STATE_CHANGE_DUCKING ) & poVirtualEmitter->uStateChanges ) ) && // Ducking state change.
+	if( ( _fDuckingFactor > 0.98f ) &&
+		( ! ( ( _EMITTER_STATE_CHANGE_DUCKABLE | _EMITTER_STATE_CHANGE_DUCKING ) & poVirtualEmitter->uStateChanges ) ) && // Ducking state change.
 		( _SIGNIFICANT_VOLUME_CHANGE_SQ > fTemp ) )
 	{
 		// Indistinguishable difference.
@@ -3433,16 +3427,13 @@ void CFAudioEmitter::SetDuckable( BOOL bDuckable )
 	//
 	////
 
-	if( _EMITTER_PROPERTIES_DUCKABLE ^ ( poVirtualEmitter->uProperties & _EMITTER_PROPERTIES_DUCKABLE ) )
-	{
-		poVirtualEmitter->uStateChanges |= _EMITTER_STATE_CHANGE_DUCKABLE;
-		if( bDuckable ) {
-			poVirtualEmitter->uProperties |= _EMITTER_PROPERTIES_DUCKABLE;
-		} else {
-			poVirtualEmitter->uProperties &= ~_EMITTER_PROPERTIES_DUCKABLE;
-		}
-		SetVolume( poVirtualEmitter->fVolume );
+	poVirtualEmitter->uStateChanges |= _EMITTER_STATE_CHANGE_DUCKABLE;
+	if( bDuckable ) {
+		poVirtualEmitter->uProperties |= _EMITTER_PROPERTIES_DUCKABLE;
+	} else {
+		poVirtualEmitter->uProperties &= ~_EMITTER_PROPERTIES_DUCKABLE;
 	}
+	SetVolume( poVirtualEmitter->fVolume );
 
 } // CFAudioEmitter::SetDuckable
 
@@ -4132,6 +4123,9 @@ void _ApplyRealEmittersChanges( FLinkRoot_t *poVirtualEmittersListActive ) {
 				if( FAudio_bMasterSfxVolChanged ||
 					poVirtualEmitter->uStateChanges & _EMITTER_STATE_CHANGE_VOLUME ) {
 					fVolume = FAudio_fMasterSfxUnitVol * poVirtualEmitter->fVolumeDucked;
+					if( !( poVirtualEmitter->uProperties & _EMITTER_PROPERTIES_3D ) ) {
+						fVolume *= FAudio_f2DVolumeScale;
+					}
 					FMATH_CLAMP_UNIT_FLOAT( fVolume );
 					pDSBuffer->SetVolume( _anVolumes[ fmath_FloatToU32( _UNIQUE_FLOAT_VOL_LEVEL_INDICES * fVolume ) ] );					
 				}
@@ -4330,7 +4324,7 @@ static void _StreamApplyChanges( _Stream_t *poStream )
 
 	if( poStream->uStateChanges & _STREAM_STATE_CHANGE_VOLUME )
 	{
-		f32 fVolume = poStream->fVolume;
+		f32 fVolume = poStream->fVolume * poStream->fRetailVolume;
 		if( poStream->bTreatAsSfx )
 		{
 			fVolume *= FAudio_fMasterSfxUnitVol;
@@ -4771,6 +4765,7 @@ CFAudioStream *CFAudioStream::Create( cchar *pszName, BOOL bWillBeUsedForMusic/*
 	poStream->fSecondsPlayed         = 0.0f;
 	poStream->fSecondsToPlay         = oHeader.fSecs;
 	poStream->fVolume                = 1.0f;
+	poStream->fRetailVolume          = ( bWillBeUsedForMusic ) ? _RETAIL_VOLUME_MUSIC : _RETAIL_VOLUME_SPEECH;
 	poStream->fPanLeftRight          = 0.0f;
 	poStream->fFrequencyFactor       = 1.0f;
 	poStream->bIsActive              = TRUE;
@@ -4867,6 +4862,15 @@ void CFAudioStream::DestroyAll( void )
 	}
 
 } // CFAudioStream::DestroyAll
+
+void CFAudioStream::SetTransmission( void )
+{
+	_Stream_t *poStream = (_Stream_t *)fang_Ptr( m_uData );
+
+	poStream->fRetailVolume  = _RETAIL_VOLUME_TRANSMISSION;
+	poStream->uStateChanges |= _STREAM_STATE_CHANGE_VOLUME;
+
+} // CFAudioStream::SetTransmission
 
 void CFAudioStream::SetVolume( f32 fVolume )
 {

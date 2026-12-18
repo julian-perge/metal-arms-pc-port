@@ -3706,7 +3706,7 @@ BOOL CHud2::TransmissionMsg_Start( TransmissionAuthor_e nAuthorIndex, cchar *psz
 		return FALSE;
 	}
 
-	level_PlayStreamingSpeech( pszStreamingFileName, fUnitVolume );
+	level_PlayStreamingSpeech( pszStreamingFileName, fUnitVolume, 1, TRUE );
 
 	_TransmissionMsg_Start( nAuthorIndex, bAbortWithCutScene );
 

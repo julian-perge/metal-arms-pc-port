@@ -4600,7 +4600,7 @@ cell AMX_NATIVE_CALL CMAST_Music::Speech_Play(AMX *pAMX, cell *aParams) {
 	u32 uLoops = (BOOL) (aParams[3]);
 	FillStringFromCell(szSongName, 63, pAMX, aParams[1]);
 
-	level_PlayStreamingSpeech(szSongName, uVol*0.01f, uLoops);
+	level_PlayStreamingSpeech(szSongName, uVol*0.01f, uLoops, TRUE);
 
 	return( (cell) 0 );
 }

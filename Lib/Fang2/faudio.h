@@ -38,10 +38,11 @@
 // constants that need a rebuild per experiment.
 //
 // Volume2D: multiplier on every 2D emitter's authored volume, applied in
-//     CFAudioEmitter::SetVolume. DirectSound gives a 2D buffer no distance
+//     _ApplyRealEmittersChanges. DirectSound gives a 2D buffer no distance
 //     rolloff at all, so it plays at authored * master while a 3D one falls
-//     off with distance. 0.1f is the leak's -20dB hack, 1.0f is no
-//     attenuation (ed33047's mistake: 2D then dominated the mix).
+//     off with distance. 0.4f is the retail value for stereo, 0.1f is the
+//     leak's -20dB hack, 1.0f is no attenuation (ed33047's mistake: 2D then
+//     dominated the mix).
 // MinDistanceFraction: fraction of an emitter's own fRadiusOuter used as its
 //     DirectSound 3D minimum (full-volume) distance; beyond that the model is
 //     1/d, and the 1.0 foot default put a 90ft dialog emitter at -40dB.
@@ -51,7 +52,7 @@
 extern f32 FAudio_f2DVolumeScale;
 extern f32 FAudio_fMinDistanceFraction;
 
-#define FAUDIO_DEFAULT_2D_VOLUME_SCALE			( 0.3f )
+#define FAUDIO_DEFAULT_2D_VOLUME_SCALE			( 0.4f )
 #define FAUDIO_DEFAULT_MIN_DISTANCE_FRACTION	( 0.2f )
 
 typedef enum {
@@ -255,6 +256,7 @@ public:
 	void Destroy( void );
 		
 	void SetVolume( f32 fVolume );	// Changes are applied only if they're significant.
+	void SetTransmission( void );
 	
 	void SetEndOfPlayCallback( FAudio_StreamEndOfPlayCallback_t *pEndOfPlayCallback );	// Set to NULL to disable (NULL by default).
 

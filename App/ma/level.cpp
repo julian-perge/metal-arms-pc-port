@@ -2648,10 +2648,12 @@ void level_RestartAllStreams( void ) {
 
 // Plays the specified streaming file from the streaming SPEECH channel.
 // If the channel is already playing a track, that track is aborted.
-void level_PlayStreamingSpeech( cchar *pszName, f32 fMaxVol, u32 nLoopCount/*=1*/ ) {
+void level_PlayStreamingSpeech( cchar *pszName, f32 fMaxVol, u32 nLoopCount/*=1*/, BOOL bTransmission/*=FALSE*/ ) {
 	MA_AUDIO_TEMP( "[ma] TEMP streaming speech '%s' vol=%.2f loops=%u\n", pszName ? pszName : "(null)", fMaxVol, nLoopCount );
 	_StopStream( _STREAM_SPEECH );
-	level_StartStream( pszName, nLoopCount, fMaxVol, _STREAM_SPEECH, FALSE );
+	if( level_StartStream( pszName, nLoopCount, fMaxVol, _STREAM_SPEECH, FALSE ) != -1 && bTransmission ) {
+		_aStreamingAudioInfo[_STREAM_SPEECH].pAudioStream->SetTransmission();
+	}
 }
 
 // Stops the streaming SPEECH channel immediately.
@@ -3024,8 +3026,8 @@ static void _MusicWork( void ) {
 
 		FMATH_CLAMPMIN( _LMData.fFadeToVolumeFadeTime, 0.0f );
 
-		if( _LMData.nMusicIndex != -1 ) {
-			_aStreamingAudioInfo[ _LMData.nMusicIndex ].pAudioStream->SetVolume( _LMData.fCurrentFadeToVolume );
+		if( _LMData.nMusicIndex != -1 && _aStreamingAudioInfo[ _LMData.nMusicIndex ].pAudioStream ) {
+			_aStreamingAudioInfo[ _LMData.nMusicIndex ].pAudioStream->SetVolume( _LMData.fMusicVolume * _LMData.fCurrentFadeToVolume );
 		}
 	}
 
@@ -3040,7 +3042,8 @@ static void _MusicWork( void ) {
 					(unsigned)i, (int)eSt, _aStreamingAudioInfo[i].szFilename,
 					_aStreamingAudioInfo[i].fVolume );
 				if( eSt == FAUDIO_STREAM_STATE_STOPPED ) {
-					_aStreamingAudioInfo[i].pAudioStream->SetVolume( _aStreamingAudioInfo[i].fVolume );		
+					_aStreamingAudioInfo[i].pAudioStream->SetVolume( ( (s32)i == _LMData.nMusicIndex ) ?
+						( _LMData.fMusicVolume * _LMData.fCurrentFadeToVolume ) : _aStreamingAudioInfo[i].fVolume );
 					_aStreamingAudioInfo[i].pAudioStream->Play( _aStreamingAudioInfo[i].nNumLoops );
 					// Only stop waiting if Play actually left STOPPED (seek/DS failure leaves ERROR).
 					eSt = _aStreamingAudioInfo[i].pAudioStream->GetState();
