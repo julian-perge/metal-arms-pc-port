@@ -1784,7 +1784,7 @@ static void _CreateDialogControls( HWND hwndDlg )
 		snprintf( szText, sizeof(szText), "%.3f", FAudio_f2DVolumeScale );
 		_AddEdit( hwndDlg, _ID_AUDIO2D, szText, nCtrlX, 54, 100 );
 	}
-	_AddLabel( hwndDlg, 234, 58, 320, 20, "0.0 to 1.0; default 0.30" );
+	_AddLabel( hwndDlg, 234, 58, 320, 20, "0.0 to 1.0; default 0.40" );
 	_AddLabel( hwndDlg, nLabelX, 94, nLabelW, 20, "Min distance:" );
 	{
 		char szText[32];
