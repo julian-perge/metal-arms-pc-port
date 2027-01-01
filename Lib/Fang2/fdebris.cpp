@@ -1328,7 +1328,7 @@ _ExitWithError:
 
 
 // PC port: retail deb_group.csv has 24 fields and the retail vocab (found by
-// shape at XBE offset 3584312) has 24 entries with no bRandomOrientation, so
+// shape at XBE 0x00370698) has 24 entries with no bRandomOrientation, so
 // the map is now the identity. The leak's map had 25 entries and routed both
 // fUnitDustKickUp and fUnitHitpointDamage to CSV field 7.
 static const u8 _aDebrisFieldMap[] = {

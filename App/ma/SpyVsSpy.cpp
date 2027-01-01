@@ -6497,8 +6497,6 @@ BOOL CSpyVsSpy::_Load( LevelEvent_e eEvent ) {
 			goto _ExitWithError;
 		}
 
-//		level_SetCurStreamVolume( 1.0f );
-
 		// !!Nate
 		m_eCurrentStage = STAGE_CRANE;
 		m_pCurrentStage = m_pCraneStage;

@@ -139,7 +139,6 @@ public:
 
 	cchar *m_pszParticleName;
 	cchar *m_pszParticleRespawnName;
-	cchar *m_pszEUKMeshName;
 	cchar *m_pszMeshAnimName;
 
 	f32 m_fHUDScale;

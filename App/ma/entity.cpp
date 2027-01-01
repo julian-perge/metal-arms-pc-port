@@ -461,9 +461,9 @@ BOOL CEntityBuilder::InterpretTable( void ) {
 		// They are specifying a specific goodie in the bag.
 		FGameData_VarType_e eType;
 
-		// Retail accepts 4..6 fields (XBE FUN_000ea6a0: if(nf<4)return; if(6<nf)return;).
-		// Field 5 (when present) is an extra token ("safe"); field 4 is the optional
-		// angvel type. The leak capped at >5, which rejected valid 6-field tables
+		// Retail accepts 4..6 fields (XBE 0x000eaa62, in the function 0x000ea6a0). It does
+		// not read field 4, the optional angvel type of this source. The leak
+		// capped at >5, which rejected valid 6-field tables
 		// (e.g. prison2's "chip" goodie) so the goodie never reached AddGoodie.
 		if( (fgamedata_GetNumFields( CEntityParser::m_hTable ) < 4) || (fgamedata_GetNumFields( CEntityParser::m_hTable ) > 6) ) {
 			CEntityParser::Error_Prefix();
@@ -550,10 +550,9 @@ BOOL CEntityBuilder::InterpretTable( void ) {
 			}
 		}
 
-		// Retail also allows a 6th field (index 5), an extra token such as "safe"
-		// (XBE reads field 5 and passes it to AddGoodie). We surface a valid
-		// none/random token here; any other value (e.g. "safe") keeps the default
-		// angvel, which matches retail's behaviour of ignoring an unknown token.
+		// Retail compares a 6th field (index 5) only with "safe" and keeps the result
+		// as a flag of the goodie (XBE 0x000eab66, 0x001be3b0). This source has no such
+		// flag, so "safe" has no effect here and a none/random token sets the angvel.
 		if( fgamedata_GetNumFields( CEntityParser::m_hTable ) == 6 ) {
 			cchar *pszField5;
 			pszField5 = (cchar *)fgamedata_GetPtrToFieldData( CEntityParser::m_hTable, 5, eType );
@@ -563,7 +562,6 @@ BOOL CEntityBuilder::InterpretTable( void ) {
 				} else if( fclib_stricmp( pszField5, "random" ) == 0 ) {
 					eAngVelType = GOODIEBAGANGVELTYPE_RANDOM;
 				}
-				// else: retail "safe"-style token -> keep default (NONE).
 			}
 		}
 		//

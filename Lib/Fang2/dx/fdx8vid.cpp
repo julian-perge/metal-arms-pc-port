@@ -219,6 +219,7 @@ static volatile BOOL _bReady;
 static volatile BOOL _bUserClickedClose;
 static volatile BOOL _bMinimized;	// Windowed mode: TRUE indicates the window is currently minimized (always FALSE for fullscreen)
 static volatile BOOL _bHaveFocus;
+static BOOL _bNoFocus;				// MA_NO_FOCUS=1: a test run never takes the keyboard or the mouse from the user
 
 
 
@@ -1619,7 +1620,10 @@ void fdx8vid_RestoreWindow( void )
 	Placement.showCmd = SW_RESTORE;
 	SetWindowPlacement( _hWnd, &Placement );
 
-	SetForegroundWindow( _hWnd );
+	if( !_bNoFocus )
+	{
+		SetForegroundWindow( _hWnd );
+	}
 #endif
 }
 
@@ -2486,7 +2490,8 @@ static void _RestoreLostDevice( void )
 		if( !_bUserClickedClose && GetTickCount() - nWaitStart > _LOST_DISPLAY_MSECS )
 		{
 			DEVPRINTF( "fvid: the display did not come back, asking the player.\n" );
-			if( MessageBoxA( NULL, "The display of the game is gone, so the game cannot draw.\n\n"
+			if( _bNoFocus ||
+				MessageBoxA( NULL, "The display of the game is gone, so the game cannot draw.\n\n"
 								   "Turn the display on or connect it again, then select Retry.\n"
 								   "Cancel ends the game. Progress after the last save is lost.",
 								   "Metal Arms", MB_RETRYCANCEL | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST ) != IDRETRY )
@@ -2752,6 +2757,8 @@ static BOOL _CreateWindow( void )
 	_bUserClickedClose = FALSE;
 	_bReady = FALSE;
 	_bHaveFocus = FALSE;
+	const char *pszNoFocus = getenv( "MA_NO_FOCUS" );
+	_bNoFocus = ( pszNoFocus && pszNoFocus[0] == '1' );
 	_bLeftMouseButton = FALSE;
 	_bRightMouseButton = FALSE;
 	_hCursor = 0;
@@ -2836,13 +2843,16 @@ static BOOL _CreateWindow( void )
 		nWindowY = WorkArea.top;
 #endif
 
+		// With this style neither showing the window nor a click on it gives it the focus.
+		const DWORD nWindowExStyle = _bNoFocus ? WS_EX_NOACTIVATE : 0;
+
 #ifdef _UNICODE
 		static TCHAR wszTitle[MAX_PATH];
 		MultiByteToWideChar( CP_THREAD_ACP, MB_PRECOMPOSED, FVid_Win.szWindowTitle, strlen( FVid_Win.szWindowTitle ), wszTitle, sizeof( wszTitle ) );
-		_hWnd = CreateWindow( _WINDOW_CLASS_NAME, wszTitle, nWindowStyle, nWindowX, nWindowY,
+		_hWnd = CreateWindowEx( nWindowExStyle, _WINDOW_CLASS_NAME, wszTitle, nWindowStyle, nWindowX, nWindowY,
 							  (Rect.right-Rect.left), (Rect.bottom-Rect.top), 0L, NULL, FVid_Win.hInstance, 0L );
 #else
-		_hWnd = CreateWindow( _WINDOW_CLASS_NAME, FVid_Win.szWindowTitle, nWindowStyle, nWindowX, nWindowY,
+		_hWnd = CreateWindowEx( nWindowExStyle, _WINDOW_CLASS_NAME, FVid_Win.szWindowTitle, nWindowStyle, nWindowX, nWindowY,
 							  (Rect.right-Rect.left), (Rect.bottom-Rect.top), 0L, NULL, FVid_Win.hInstance, 0L );
 #endif
 
@@ -3473,7 +3483,8 @@ static LRESULT CALLBACK _WndProc( HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM lP
 		break;
 
 	case WM_SETFOCUS:
-		_bHaveFocus = TRUE;
+		// Windows also sends this to a window that only its own thread made active, while the user types in another program.
+		_bHaveFocus = !_bNoFocus;
 		// WM_NCACTIVATE can report inactive without a matching active edge
 		// around fullscreen/device-reset transitions. Clear the stale
 		// minimized flag when the window is genuinely restored, otherwise
@@ -3483,7 +3494,8 @@ static LRESULT CALLBACK _WndProc( HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM lP
 		{
 			_bMinimized = FALSE;
 		}
-		DEVPRINTF( "[ma] video: focus gained (iconic=%u).\n", IsIconic( hWnd ) ? 1u : 0u );
+		DEVPRINTF( "[ma] video: focus gained (iconic=%u foreground=%u).\n", IsIconic( hWnd ) ? 1u : 0u,
+			GetForegroundWindow() == hWnd ? 1u : 0u );
 		break;
 
 	case WM_KILLFOCUS:
@@ -3731,7 +3743,10 @@ static LRESULT CALLBACK _WndProc( HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM lP
 			_bLeftMouseButton = TRUE;
 			_MouseActivity( &CursorPoint, 0 );
 
-			SetCapture( _hWnd );
+			if( !_bNoFocus )
+			{
+				SetCapture( _hWnd );
+			}
 		}
 		break;
 
@@ -3759,7 +3774,10 @@ static LRESULT CALLBACK _WndProc( HWND hWnd, UINT nMsg, WPARAM wParam, LPARAM lP
 			_bRightMouseButton = TRUE;
 			_MouseActivity( &CursorPoint, 0 );
 
-			SetCapture( _hWnd );
+			if( !_bNoFocus )
+			{
+				SetCapture( _hWnd );
+			}
 		}
 		break;
 

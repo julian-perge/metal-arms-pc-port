@@ -22,8 +22,10 @@ case "$MODE" in
 esac
 MST=""
 dir="$PWD"
-while [ "$dir" != "/" ] && [ -n "$dir" ]; do
+below=""
+while [ "$dir" != "$below" ]; do
   if [ -f "$dir/assets/mettlearms_xb.mst" ]; then MST="$dir/assets/mettlearms_xb.mst"; break; fi
+  below="$dir"
   dir="$(dirname "$dir")"
 done
 EVIDENCE="${MA_EVIDENCE_DIR:-build/evidence}"

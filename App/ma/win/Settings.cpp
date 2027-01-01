@@ -20,6 +20,7 @@
 #include "Settings.h"
 
 #include <string.h>
+#include <cmath>
 
 static CSettings _Settings;
 static int _nRefCount = 0;
@@ -128,12 +129,12 @@ void CSettings::ReadCustomString( cchar *pszSectionName,
 
 f32 CSettings::ReadCustomFloat( cchar *pszSectionName, cchar *pszItemName, f32 fDefault ) {
 	char szTempString[32];
-	CString s;
 	f32 fReturnVal;
 
-	s.Format( "%f", fDefault );
-	GetPrivateProfileString( pszSectionName, pszItemName, (cchar *)s, szTempString, 32, (cchar *)_sSettingsFilename );
-	sscanf( szTempString, "%f", &fReturnVal );
+	GetPrivateProfileString( pszSectionName, pszItemName, "", szTempString, 32, (cchar *)_sSettingsFilename );
+	if( sscanf( szTempString, "%f", &fReturnVal ) != 1 || !std::isfinite( fReturnVal ) ) {
+		return fDefault;
+	}
 	return fReturnVal;
 }
 

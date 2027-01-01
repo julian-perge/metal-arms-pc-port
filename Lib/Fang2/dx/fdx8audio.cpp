@@ -382,6 +382,20 @@ static BOOL _SoundPeaksOn( void )
 	return _nSoundPeaks;
 }
 
+// MA_MUTE=1 plays every buffer at no volume. A mute in the Windows mixer would stay with the exe after the run. On macOS
+// compat/macos/dsound_sdl.cpp reads the switch, and MA_SOUND_OUT still needs the volumes.
+static LONG _BufferVolume( s32 nVolume )
+{
+#if !defined(__APPLE__)
+	static const char *const pszMute = getenv( "MA_MUTE" );
+	if( pszMute && pszMute[0] == '1' )
+	{
+		return DSBVOLUME_MIN;
+	}
+#endif
+	return nVolume;
+}
+
 static BOOL _SoundPeakWindowEnded( s64 *pnWindowStart )
 {
 	LARGE_INTEGER nNow, nFrequency;
@@ -4274,7 +4288,7 @@ void _ApplyRealEmittersChanges( FLinkRoot_t *poVirtualEmittersListActive ) {
 						nVolume = ( fGain <= 0.00001f ) ? DSBVOLUME_MIN : ( nVolume + (s32)( 2000.0f * log10f( fGain ) ) );
 						FMATH_CLAMP( nVolume, DSBVOLUME_MIN, DSBVOLUME_MAX );
 					}
-					pDSBuffer->SetVolume( nVolume );
+					pDSBuffer->SetVolume( _BufferVolume( nVolume ) );
 					if( bVolumeChanged && _SoundPeaksOn() ) {
 						_EmitterMeasurePeak( poVirtualEmitter, fVolume, ( NULL != poVirtualEmitter->poRealEmitter->poDS3DBuffer ) );
 					}
@@ -4529,7 +4543,7 @@ static void _StreamApplyChanges( _Stream_t *poStream )
 
 		FMATH_CLAMP_UNIT_FLOAT( fVolume );
 
-		poStream->poDSBuffer->SetVolume( _anVolumes[ fmath_FloatToU32( _UNIQUE_FLOAT_VOL_LEVEL_INDICES * fVolume ) ] );
+		poStream->poDSBuffer->SetVolume( _BufferVolume( _anVolumes[ fmath_FloatToU32( _UNIQUE_FLOAT_VOL_LEVEL_INDICES * fVolume ) ] ) );
 	}
 
 	if( poStream->uStateChanges & _STREAM_STATE_CHANGE_PAN )

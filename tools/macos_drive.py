@@ -24,10 +24,12 @@ What the game must do for this driver, in every build configuration:
   file, and then log "[ma] capture frame=<n> draws=<n> tris=<n> file=<name>".
 - MA_PAD_SCRIPT=<file>: read "<seq> <token>" and press the token once for each new seq.
 - MA_VIRTUAL_PAD=<file>: attach an SDL virtual gamepad named "Metal Arms virtual pad", log
-  "[ma] input: virtual pad attached", set its state from "seq=<n> lx= ly= buttons=" and log
+  "[ma] input: virtual pad attached", set its state from "seq=<n> lx= ly= lt= rt= buttons=" and log
   "[ma] input: virtual pad seq=<n> ..." when SDL delivered that state to the game. The line can
   also hold rx= and ry= for the right stick, and mx=<pixels>, which moves the mouse of player 0
-  that many pixels to the right in each frame.
+  that many pixels to the right in each frame. The triggers lt and rt go from 0 to 1. A key or a
+  button that the game does not know gives the line "[ma] input: virtual pad seq=<n>: '<it>' is
+  unknown".
 - "[ma] input: gamepad opened: <name>" for each gamepad that it opens through SDL.
 - MA_POS_TRACE=1: log "[ma] pos frame=<n> x= y= z= t=" with the world position of Glitch and the
   time in seconds of the performance counter.
@@ -342,12 +344,29 @@ class VirtualPad:
         self.seq = 0
         put(self.path, "seq=0 lx=0 ly=0 buttons=\n")
 
-    def send(self, game: Game, lx: float = 0.0, ly: float = 0.0, buttons: str = "") -> bool:
-        """Writes one state and waits until the game logs that SDL delivered it."""
+    def send(
+        self,
+        game: RunningGame,
+        lx: float = 0.0,
+        ly: float = 0.0,
+        buttons: str = "",
+        lt: float = 0.0,
+        rt: float = 0.0,
+    ) -> bool:
+        """Writes one state and waits until the game logs that it has every part of it."""
         self.seq += 1
-        put(self.path, f"seq={self.seq} lx={lx} ly={ly} buttons={buttons}\n")
-        want = f"[ma] input: virtual pad seq={self.seq} "
-        return game.wait(lambda: want in game.text(), 5) is not None
+        put(self.path, f"seq={self.seq} lx={lx} ly={ly} lt={lt} rt={rt} buttons={buttons}\n")
+        want = f"[ma] input: virtual pad seq={self.seq}"
+        if not game.wait(lambda: f"{want} " in game.text(), 5):
+            return False
+        line = next(s for s in game.text().splitlines() if s.startswith(f"{want} "))
+        if f"{want}: " in game.text() or f" lt={lt:.3f} rt={rt:.3f} " not in line:
+            say(
+                f"FAIL: the game did not take the whole state of {self.path}: {line}. "
+                "Add the key or the button to fpadvirtual_Read in Lib/Fang2/fpadvirtual.h"
+            )
+            return False
+        return True
 
 
 def frame_ok(src: Path, png: Path, min_lit: float, min_colours: int) -> bool:

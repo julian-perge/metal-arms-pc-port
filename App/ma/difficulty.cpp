@@ -58,8 +58,8 @@ const FGameData_TableEntry_t CDifficulty::m_aGameDataVocab[] = {
 	// PC port: retail difficulty.csv has five fields per level, not two (the
 	// file has 20 fields for 4 levels, so this loader rejected it and every
 	// difficulty played the same - logged as "Invalid number of difficulty
-	// levels ... Must be 4"). Ranges are from the retail vocab at XBE offset
-	// 3400972 (RangerXT port, commit ae9d33d).
+	// levels ... Must be 4"). Ranges are from the retail vocab at XBE
+	// 0x00343a6c (RangerXT port, commit ae9d33d).
 
 	// m_fRetailField2 (retail data 2 / 1.5 / 1 / 0.25, easy -> insane):
 	// Minimum normalized health when a player-owned bot restores a checkpoint.

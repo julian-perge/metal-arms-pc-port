@@ -2618,18 +2618,6 @@ void level_StopAllStreams( void ) {
 	_LMData.nMusicState = _LEVEL_MUSIC_STATE_STOP;
 }
 
-// don't use this function for setting music volume
-void level_SetCurStreamVolume( f32 fNewVolume ) {
-	u32 i;
-	for( i=0; i < _STREAM_COUNT; i++ ) {
-		if( _aStreamingAudioInfo[i].pAudioStream ) {
-			if( _aStreamingAudioInfo[i].pAudioStream->GetState() == FAUDIO_STREAM_STATE_PLAYING ) {
-				_aStreamingAudioInfo[i].pAudioStream->SetVolume( fNewVolume );
-			}
-		}
-	}
-}
-
 // Restart all streams
 void level_RestartAllStreams( void ) {
 	u32 i;
@@ -2698,10 +2686,6 @@ BOOL _level_IsPlaying (_Stream_e eWhichStream) {
 
 CFAudioStream *level_GetStreamingSpeechAudioStream( void ) {
 	return _aStreamingAudioInfo[_STREAM_SPEECH].pAudioStream;
-}
-
-CFAudioStream *level_GetMusicAudioStream( void ) {
-	return _aStreamingAudioInfo[_STREAM_MUSIC].pAudioStream;
 }
 
 // Everything played with the music interface will be registered as a music stream.
@@ -2898,6 +2882,13 @@ static void _InitAndPlayFirstMusic( void ) {
 }
 
 
+// The only place that sets the volume of the music. Near a shop the music is paused: its stream is gone, the index stays.
+static void _SetMusicStreamVolume( void ) {
+	if( _LMData.nMusicIndex != -1 && _aStreamingAudioInfo[ _LMData.nMusicIndex ].pAudioStream ) {
+		_aStreamingAudioInfo[ _LMData.nMusicIndex ].pAudioStream->SetVolume( _LMData.fMusicVolume * _LMData.fCurrentFadeToVolume );
+	}
+}
+
 static void _MusicWork( void ) {
 	u32 i;
 
@@ -2926,12 +2917,11 @@ static void _MusicWork( void ) {
 
 			_LMData.nMusicIndex = level_StartStream( _LMData.szNewMusic,
 													0,
-													_LMData.fMusicVolume * _LMData.fCurrentFadeToVolume,
+													_LMData.fMaxMusicVolume,
 													_STREAM_MUSIC,
 													_LMData.bPlayNewTrackAsMusic );
 
 			if( _LMData.nMusicIndex != -1 ) {
-				_aStreamingAudioInfo[ _LMData.nMusicIndex ].fVolume = _LMData.fMaxMusicVolume;
 				// stream start successful
 				fclib_strcpy( _LMData.szCurrentMusic, _LMData.szNewMusic );
 				_LMData.nMusicState = _LEVEL_MUSIC_STATE_PLAYING;
@@ -2967,7 +2957,7 @@ static void _MusicWork( void ) {
 
 				FMATH_CLAMPMAX( _LMData.fMusicVolume, _LMData.fMaxMusicVolume );
 
-				_aStreamingAudioInfo[ _LMData.nMusicIndex ].pAudioStream->SetVolume( _LMData.fMusicVolume * _LMData.fCurrentFadeToVolume );
+				_SetMusicStreamVolume();
 			}
 
 			break;
@@ -2989,7 +2979,7 @@ static void _MusicWork( void ) {
 				_LMData.fMusicVolume -= _LEVEL_MUSIC_FADE_RATE * _LMData.fMaxMusicVolume * FLoop_fPreviousLoopSecs;
 				FMATH_CLAMPMIN( _LMData.fMusicVolume, 0.0f );
 
-				_aStreamingAudioInfo[ _LMData.nMusicIndex ].pAudioStream->SetVolume( _LMData.fMusicVolume * _LMData.fCurrentFadeToVolume );
+				_SetMusicStreamVolume();
 			} else {
 				// music faded out, stop stream
 				level_StopStream( _LMData.szCurrentMusic );
@@ -3024,7 +3014,7 @@ static void _MusicWork( void ) {
 					_LMData.fMusicVolume -= _LEVEL_MUSIC_FADE_RATE * _LMData.fMaxMusicVolume * FLoop_fPreviousLoopSecs;
 					FMATH_CLAMPMIN( _LMData.fMusicVolume, 0.0f );
 
-					_aStreamingAudioInfo[ _LMData.nMusicIndex ].pAudioStream->SetVolume( _LMData.fMusicVolume * _LMData.fCurrentFadeToVolume );
+					_SetMusicStreamVolume();
 				} else {
 					// music faded out, stop stream
 					level_StopStream( _LMData.szCurrentMusic );
@@ -3054,10 +3044,7 @@ static void _MusicWork( void ) {
 
 		FMATH_CLAMPMIN( _LMData.fFadeToVolumeFadeTime, 0.0f );
 
-		// Near a shop the music is paused: its stream is gone, the index stays.
-		if( _LMData.nMusicIndex != -1 && _aStreamingAudioInfo[ _LMData.nMusicIndex ].pAudioStream ) {
-			_aStreamingAudioInfo[ _LMData.nMusicIndex ].pAudioStream->SetVolume( _LMData.fMusicVolume * _LMData.fCurrentFadeToVolume );
-		}
+		_SetMusicStreamVolume();
 	}
 
 	// see if we need to actually start playing any streaming audio files
@@ -3071,8 +3058,11 @@ static void _MusicWork( void ) {
 					(unsigned)i, (int)eSt, _aStreamingAudioInfo[i].szFilename,
 					_aStreamingAudioInfo[i].fVolume );
 				if( eSt == FAUDIO_STREAM_STATE_STOPPED ) {
-					_aStreamingAudioInfo[i].pAudioStream->SetVolume( ( (s32)i == _LMData.nMusicIndex ) ?
-						( _LMData.fMusicVolume * _LMData.fCurrentFadeToVolume ) : _aStreamingAudioInfo[i].fVolume );
+					if( (s32)i == _LMData.nMusicIndex ) {
+						_SetMusicStreamVolume();
+					} else {
+						_aStreamingAudioInfo[i].pAudioStream->SetVolume( _aStreamingAudioInfo[i].fVolume );
+					}
 					_aStreamingAudioInfo[i].pAudioStream->Play( _aStreamingAudioInfo[i].nNumLoops );
 					// Only stop waiting if Play actually left STOPPED (seek/DS failure leaves ERROR).
 					eSt = _aStreamingAudioInfo[i].pAudioStream->GetState();
